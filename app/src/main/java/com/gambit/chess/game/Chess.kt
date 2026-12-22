@@ -39,6 +39,14 @@ val TYPE_VALUES = intArrayOf(0, 100, 320, 330, 500, 900, 0)
 fun squareName(sq: Int): String =
     (('a'.code + (sq and 7)).toChar()).toString() + (('1'.code + (sq shr 3)).toChar()).toString()
 
+fun indexOf(square: String): Int {
+    if (square.length < 2) return -1
+    val f = square[0] - 'a'
+    val r = square[1] - '1'
+    if (f < 0 || f > 7 || r < 0 || r > 7) return -1
+    return r * 8 + f
+}
+
 class MoveList {
     val moves = IntArray(256)
     var size = 0
@@ -456,6 +464,107 @@ class GameState {
         halfmove = u.halfmove
         if (color == BLACK) fullmove--
         side = color
+    }
+
+    fun toFen(): String {
+        val sb = StringBuilder()
+        for (rank in 7 downTo 0) {
+            var empty = 0
+            for (file in 0..7) {
+                val p = board[rank * 8 + file]
+                if (p == EMPTY) {
+                    empty++
+                } else {
+                    if (empty > 0) {
+                        sb.append(empty)
+                        empty = 0
+                    }
+                    val letter = when (typeOf(p)) {
+                        PAWN -> "p"
+                        KNIGHT -> "n"
+                        BISHOP -> "b"
+                        ROOK -> "r"
+                        QUEEN -> "q"
+                        KING -> "k"
+                        else -> ""
+                    }
+                    sb.append(if (colorOf(p) == WHITE) letter.uppercase() else letter)
+                }
+            }
+            if (empty > 0) sb.append(empty)
+            if (rank > 0) sb.append('/')
+        }
+        sb.append(' ')
+        sb.append(if (side == WHITE) 'w' else 'b')
+        sb.append(' ')
+        val rights = StringBuilder()
+        if ((castling and 1) != 0) rights.append('K')
+        if ((castling and 2) != 0) rights.append('Q')
+        if ((castling and 4) != 0) rights.append('k')
+        if ((castling and 8) != 0) rights.append('q')
+        sb.append(if (rights.isEmpty()) "-" else rights.toString())
+        sb.append(' ')
+        sb.append(if (ep < 0) "-" else squareName(ep))
+        sb.append(' ').append(halfmove).append(' ').append(fullmove)
+        return sb.toString()
+    }
+
+    fun setFen(fen: String): Boolean {
+        val parts = fen.trim().split(" ").filter { it.isNotEmpty() }
+        if (parts.size < 4) return false
+        val squares = IntArray(64)
+        var rank = 7
+        var file = 0
+        var whiteKings = 0
+        var blackKings = 0
+        for (ch in parts[0]) {
+            when {
+                ch == '/' -> {
+                    rank--
+                    file = 0
+                }
+                ch in '1'..'8' -> file += ch - '0'
+                else -> {
+                    val t = when (ch.lowercaseChar()) {
+                        'p' -> PAWN
+                        'n' -> KNIGHT
+                        'b' -> BISHOP
+                        'r' -> ROOK
+                        'q' -> QUEEN
+                        'k' -> KING
+                        else -> return false
+                    }
+                    if (rank < 0 || rank > 7 || file > 7) return false
+                    val color = if (ch.isUpperCase()) WHITE else BLACK
+                    squares[rank * 8 + file] = t or color
+                    if (t == KING) {
+                        if (color == WHITE) whiteKings++ else blackKings++
+                    }
+                    file++
+                }
+            }
+        }
+        if (whiteKings != 1 || blackKings != 1) return false
+
+        System.arraycopy(squares, 0, board, 0, 64)
+        for (i in 0..63) {
+            val p = board[i]
+            if (typeOf(p) == KING && p != EMPTY) kings[if (colorOf(p) == WHITE) 0 else 1] = i
+        }
+
+        side = if (parts[1].startsWith("b")) BLACK else WHITE
+
+        castling = 0
+        if (parts[2].contains('K')) castling = castling or 1
+        if (parts[2].contains('Q')) castling = castling or 2
+        if (parts[2].contains('k')) castling = castling or 4
+        if (parts[2].contains('q')) castling = castling or 8
+
+        ep = if (parts[3] == "-") -1 else indexOf(parts[3])
+        halfmove = parts.getOrNull(4)?.toIntOrNull() ?: 0
+        fullmove = parts.getOrNull(5)?.toIntOrNull() ?: 1
+        undoStack.clear()
+        return true
     }
 
     fun positionKey(): Long {
