@@ -14,8 +14,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** A filled or outlined pill button. */
-fun Context.pill(text: String, filled: Boolean, accent: Int = Palette.accent): TextView = TextView(this).apply {
-    this.text = text
+fun Context.pill(caption: String, filled: Boolean, accent: Int = Palette.accent): TextView = TextView(this).apply {
+    text = caption
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     letterSpacing = 0.08f

@@ -9,7 +9,7 @@ import java.util.Calendar
 /** Local calendar day number: changes at local midnight, not at UTC midnight. */
 fun localEpochDay(now: Long = System.currentTimeMillis()): Long {
     val offset = Calendar.getInstance().timeZone.getOffset(now)
-    return Math.floorDiv(now + offset, 86_400_000L)
+    return (now + offset) / 86_400_000L
 }
 
 /**

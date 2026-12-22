@@ -24,7 +24,18 @@ jobs:
           gradle-version: '8.7'
 
       - name: Unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle testDebugUnitTest --no-daemon --stacktrace > test.log 2>&1
+          status=$?
+          echo "--- compiler errors and failures ---"
+          grep -E "^e: |^w: |FAILED|error:" test.log | head -n 40 || true
+          grep -E "^e: " test.log | head -n 40 | while IFS= read -r line; do echo "::error::$line"; done
+          if [ $status -ne 0 ] && ! grep -qE "^e: |FAILED" test.log; then
+            tail -n 40 test.log | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          tail -n 20 test.log
+          exit $status
 
       - name: Report test failures
         if: failure()

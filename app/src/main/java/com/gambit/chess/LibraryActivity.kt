@@ -96,6 +96,9 @@ class LibraryActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(18f), dpi(14f), dpi(18f), dpi(14f))
             background = rounded(Palette.card, 20f, if (g.resumable) Color.argb(70, 242, 178, 74) else Color.argb(22, 255, 255, 255), 1f)
+            isClickable = true
+            contentDescription = "Open ${g.title} in review"
+            setOnClickListener { startActivity(ReviewActivity.intent(this@LibraryActivity, g.moves)) }
         }
 
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
