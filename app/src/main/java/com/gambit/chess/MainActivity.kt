@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private var gameOver = false
     private var generation = 0
     private var flipped = false
+    private var resultTag = "*"
 
     private lateinit var board: BoardView
     private lateinit var statusText: TextView
@@ -153,6 +154,13 @@ class MainActivity : Activity() {
         val lp = LinearLayout.LayoutParams(dpi(34f), dpi(34f))
         lp.leftMargin = dpi(8f)
         header.addView(newButton, lp)
+
+        val aboutButton = IconButton(this, IconButton.SETTINGS, Palette.text)
+        aboutButton.contentDescription = "About, licences and export"
+        aboutButton.setOnClickListener { showAboutSheet() }
+        val aboutLp = LinearLayout.LayoutParams(dpi(34f), dpi(34f))
+        aboutLp.leftMargin = dpi(8f)
+        header.addView(aboutButton, aboutLp)
 
         return header
     }
@@ -323,6 +331,7 @@ class MainActivity : Activity() {
         keyHistory.add(game.positionKey())
         thinking = false
         gameOver = false
+        resultTag = "*"
         flipped = mode == Mode.VS_AI && humanColor == BLACK
         board.flipped = flipped
         board.cancelAnimation()
@@ -428,6 +437,12 @@ class MainActivity : Activity() {
         gameOver = true
         thinking = false
         board.interactive = false
+        resultTag = when {
+            result == "Draw" || result == "Stalemate" -> "1/2-1/2"
+            detail.startsWith("White") -> "1-0"
+            detail.startsWith("Black") -> "0-1"
+            else -> "*"
+        }
         overlayTitle.text = result
         overlayDetail.text = detail.uppercase()
         overlayNote.text = noteFor(result, detail)
@@ -709,6 +724,116 @@ class MainActivity : Activity() {
 
     private fun sectionLabel(text: String): TextView = label(text, 9f, Palette.textDim, "sans-serif-medium", 0.24f).apply {
         setPadding(0, dpi(12f), 0, dpi(8f))
+    }
+
+    private fun showAboutSheet() {
+        val sheet = Dialog(this)
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(20f), dpi(20f), dpi(20f), dpi(18f))
+            background = rounded(Palette.card, 26f, Color.argb(38, 255, 255, 255), 1f)
+        }
+
+        content.addView(
+            this.title("GAMBIT", 16f, Palette.text, 0.20f),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(30f))
+        )
+        content.addView(
+            label(
+                "A complete chess game. Alpha-beta engine with quiescence search and " +
+                    "three strengths, running off the main thread. All rules, FEN in and " +
+                    "out, SAN notation.",
+                11f,
+                Palette.textDim,
+                "sans-serif",
+                0.01f
+            ).apply { setPadding(0, 0, 0, dpi(6f)) }
+        )
+
+        content.addView(sectionLabel("CREDITS"))
+        content.addView(
+            label(
+                "Pieces — Cburnett Staunton set, CC BY-SA 3.0.\n" +
+                    "Icons — Lucide, ISC.\n" +
+                    "Both converted from their official SVG sources.",
+                10.5f,
+                Palette.textDim,
+                "sans-serif",
+                0.01f
+            )
+        )
+
+        content.addView(sectionLabel("EXPORT"))
+        val exportRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val copyPgn = pill("Copy PGN", false)
+        copyPgn.setOnClickListener {
+            copyToClipboard("Gambit PGN", pgnText())
+            toast("PGN copied")
+        }
+        val copyFen = pill("Copy FEN", false)
+        copyFen.setOnClickListener {
+            copyToClipboard("Gambit FEN", game.toFen())
+            toast("FEN copied")
+        }
+        exportRow.addView(copyPgn, LinearLayout.LayoutParams(0, dpi(44f), 1f).also { it.rightMargin = dpi(8f) })
+        exportRow.addView(copyFen, LinearLayout.LayoutParams(0, dpi(44f), 1f))
+        content.addView(exportRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val close = pill("Close", true)
+        close.setOnClickListener { sheet.dismiss() }
+        content.addView(
+            close,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(46f)).also { it.topMargin = dpi(14f) }
+        )
+
+        val holder = FrameLayout(this).apply {
+            setPadding(dpi(12f), dpi(12f), dpi(12f), dpi(12f))
+        }
+        holder.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        sheet.setContentView(holder)
+        sheet.show()
+        sheet.window?.let { w ->
+            w.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.setGravity(Gravity.BOTTOM)
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setDimAmount(0.62f)
+        }
+    }
+
+    private fun pgnText(): String {
+        val sb = StringBuilder()
+        sb.append("[Event \"Casual game\"]\n")
+        sb.append("[Site \"Gambit\"]\n")
+        sb.append("[White \"").append(if (mode == Mode.VS_AI) (if (humanColor == WHITE) "Player" else aiName()) else "White").append("\"]\n")
+        sb.append("[Black \"").append(if (mode == Mode.VS_AI) (if (humanColor == BLACK) "Player" else aiName()) else "Black").append("\"]\n")
+        sb.append("[Result \"").append(resultTag).append("\"]\n\n")
+
+        var i = 0
+        var number = 1
+        while (i < sanHistory.size) {
+            sb.append(number).append(". ").append(sanHistory[i])
+            i++
+            if (i < sanHistory.size) {
+                sb.append(' ').append(sanHistory[i])
+                i++
+            }
+            sb.append(' ')
+            number++
+        }
+        sb.append(resultTag)
+        return sb.toString()
+    }
+
+    private fun copyToClipboard(label: String, value: String) {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        manager.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+    }
+
+    private fun toast(message: String) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     companion object {

@@ -13,7 +13,7 @@ logic, is covered by a test. Nothing here is simulated.
 | Computer opponent, several strengths | 3 levels | Many | Many | Done |
 | Move list in SAN, undo, board flip, hint, resign | Yes | Yes | Yes | Done |
 | FEN import/export | Yes | Yes | Yes | Done |
-| PGN export | No | Yes | Yes | Planned |
+| PGN export | Yes (clipboard) | Yes | Yes | Done |
 | Time controls and clocks | No | Yes | Yes | Planned |
 | Chess variants (960, atomic, …) | No | Yes | Yes | Not planned for v1 |
 | Online multiplayer, private rooms, friend challenges | No | Yes | Yes | Needs infrastructure |
