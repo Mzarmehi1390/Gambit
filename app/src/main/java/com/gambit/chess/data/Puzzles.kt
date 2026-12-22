@@ -74,8 +74,8 @@ object Puzzles {
             fen = "r5k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1",
             goal = PuzzleGoal.MATE_IN_2,
             theme = "Deflection",
-            hint = "Sacrifice the rook on the eighth. The rook on a8 has to take, and then the queen finishes.",
-            solution = "1. Re8+ Rxe8 2. Qxe8#"
+            hint = "Sacrifice the queen on the eighth. The rook on a8 has to take, and then your rook finishes.",
+            solution = "1. Qe8+ Rxe8 2. Rxe8#"
         ),
         Puzzle(
             id = "win-the-queen",

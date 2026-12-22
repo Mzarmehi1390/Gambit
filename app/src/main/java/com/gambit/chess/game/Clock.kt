@@ -61,13 +61,14 @@ class GameClock(val control: TimeControl, startSide: Int) {
 
     /** Hands the clock to [next] after [mover] moved: charge, increment, switch. */
     fun press(mover: Int, next: Int, now: Long) {
-        if (!timed) return
-        if (running) advance(now)
-        val moverIndex = if (mover == WHITE) 0 else 1
-        ms[moverIndex] += control.incrementSeconds * 1000L
+        if (timed) {
+            if (running) advance(now)
+            val moverIndex = if (mover == WHITE) 0 else 1
+            ms[moverIndex] += control.incrementSeconds * 1000L
+            last = now
+            running = true
+        }
         activeIndex = if (next == WHITE) 0 else 1
-        last = now
-        running = true
     }
 
     /** Called on every tick of the game loop. */
