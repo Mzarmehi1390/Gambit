@@ -68,7 +68,10 @@ data class GameReview(val moves: List<ReviewedMove>) {
 object Analysis {
 
     const val REVIEW_DEPTH = 2
-    private const val REVIEW_BUDGET_MS = 180L
+    private const val REVIEW_BUDGET_MS = 400L
+
+    /** Displayed evaluation once a mate is on the board. */
+    const val MATE_DISPLAY = 60_000
 
     /** Thresholds, in centipawns lost against the best move. */
     private const val GOOD_LIMIT = 25
@@ -146,15 +149,39 @@ object Analysis {
                 after = white
             }
 
+            // Two things a two-ply search cannot rank on its own: a move that ends the
+            // game is the best move there is, and a move that allows a mate in one is a
+            // blunder however good the evaluation looked before it.
+            val probe = state.clone()
+            probe.makeMove(move)
+            val deliveredMate = probe.inCheck(probe.side) && !probe.hasLegalMove()
+            val allowedMate = !deliveredMate && probe.hasLegalMove() && hasMateInOne(probe)
+
+            val finalVerdict = when {
+                deliveredMate -> Verdict.BEST
+                allowedMate -> Verdict.BLUNDER
+                else -> verdict
+            }
+            val finalLoss = when {
+                deliveredMate -> 0
+                allowedMate -> maxOf(loss, 600)
+                else -> loss
+            }
+            val finalAfter = when {
+                deliveredMate -> if (side == WHITE) MATE_DISPLAY else -MATE_DISPLAY
+                allowedMate -> if (side == WHITE) -MATE_DISPLAY else MATE_DISPLAY
+                else -> after
+            }
+
             out.add(
                 ReviewedMove(
                     ply = i,
                     move = move,
                     san = playedSan,
-                    verdict = verdict,
-                    loss = loss,
+                    verdict = finalVerdict,
+                    loss = finalLoss,
                     evalBefore = before,
-                    evalAfter = after,
+                    evalAfter = finalAfter,
                     bestMove = bestMove,
                     bestSan = bestSan
                 )
@@ -164,6 +191,19 @@ object Analysis {
             progress(i + 1)
         }
         return GameReview(out)
+    }
+
+    /** Does the side to move have a move that checkmates right away? */
+    fun hasMateInOne(state: GameState): Boolean {
+        val moves = state.legalMoves()
+        for (i in 0 until moves.size) {
+            val m = moves.moves[i]
+            state.makeMove(m)
+            val mate = state.inCheck(state.side) && !state.hasLegalMove()
+            state.unmakeMove()
+            if (mate) return true
+        }
+        return false
     }
 
     /** Replays a list of moves from the start position, returning the reached position. */

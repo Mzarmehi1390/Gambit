@@ -154,17 +154,7 @@ object PuzzleRules {
     }
 
     /** Does the position have a move that checkmates right away? */
-    fun hasMateInOne(state: GameState): Boolean {
-        val moves = state.legalMoves()
-        for (i in 0 until moves.size) {
-            val m = moves.moves[i]
-            state.makeMove(m)
-            val mate = isMate(state)
-            state.unmakeMove()
-            if (mate) return true
-        }
-        return false
-    }
+    fun hasMateInOne(state: GameState): Boolean = Analysis.hasMateInOne(state)
 
     /** Is the side to move checkmated? */
     fun isMate(state: GameState): Boolean = state.inCheck(state.side) && !state.hasLegalMove()
