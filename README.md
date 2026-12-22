@@ -63,6 +63,14 @@ boards read the same `GameState`, so switching never touches the game, the clock
 engine; the choice is remembered, and the switch is hidden when the device has no
 OpenGL ES 2.0.
 
+**Materials** — the board and the pieces can be made of polished wood, marble, matte
+ceramic, obsidian or ivory. The patterns are procedural, written in the fragment shader
+(grain, veins, speckle, glass, softness) over the tested surface position — no image
+files, no textures to download. The board keeps its palette colours and takes the finish
+of the chosen material; the pieces take its light and dark side. The Themes screen picks
+both finishes and previews the combination on the 3D board, and the choice reaches the
+2D board surface, the captured rows and the promotion picker at the same time.
+
 **Assets** — interface icons from [Lucide](https://lucide.dev) (ISC) and the Cburnett
 Staunton piece set (CC BY-SA 3.0), both shipped as vector drawables. See
 [ATTRIBUTION.md](ATTRIBUTION.md).
@@ -98,6 +106,7 @@ app/src/main/java/com/gambit/chess/
   gl/BoardGeometry.kt      squares, bevelled frame and move markers
   gl/GlBoardView.kt        GLSurfaceView, shaders, camera, picking, 3D rendering
   gl/GlSupport.kt          OpenGL ES 2.0 detection for the 2D fallback
+  ui/Materials.kt          the five finishes: colours, gloss and pattern strength
 app/src/test/java/com/gambit/chess/
   ChessTest.kt             rules, engine, clocks, review, puzzles, openings, archive
 ```
