@@ -11,12 +11,14 @@ import com.gambit.chess.data.PuzzleRules
 import com.gambit.chess.data.PuzzleState
 import com.gambit.chess.data.Puzzles
 import com.gambit.chess.game.Analysis
+import com.gambit.chess.game.BISHOP
 import com.gambit.chess.game.BLACK
 import com.gambit.chess.game.Difficulty
 import com.gambit.chess.game.Engine
 import com.gambit.chess.game.GameClock
 import com.gambit.chess.game.GameState
 import com.gambit.chess.game.KING
+import com.gambit.chess.game.KNIGHT
 import com.gambit.chess.game.Mv
 import com.gambit.chess.game.PAWN
 import com.gambit.chess.game.QUEEN
@@ -25,11 +27,16 @@ import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.Verdict
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.san
+import com.gambit.chess.gl.BoardGeometry
+import com.gambit.chess.gl.MeshData
+import com.gambit.chess.gl.Pieces
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 class ChessRulesTest {
 
@@ -677,5 +684,138 @@ class OpeningTest {
 
     private fun assertNullMove(move: Int) {
         assertEquals(0, move)
+    }
+}
+
+class GeometryTest {
+
+    private fun heightOf(mesh: MeshData): Float {
+        var top = -Float.MAX_VALUE
+        for (v in 0 until mesh.vertexCount) {
+            val y = mesh.vertices[v * MeshData.FLOATS + 1]
+            if (y > top) top = y
+        }
+        return top
+    }
+
+    private fun check(mesh: MeshData, maxRadius: Float) {
+        assertTrue("a mesh needs geometry", mesh.vertexCount > 0)
+        assertTrue("a mesh needs faces", mesh.indices.isNotEmpty())
+        assertEquals("whole triangles only", 0, mesh.indices.size % 3)
+
+        for (i in mesh.indices) {
+            val index = i.toInt()
+            assertTrue("index $index inside the vertex buffer", index >= 0 && index < mesh.vertexCount)
+        }
+
+        for (v in 0 until mesh.vertexCount) {
+            val base = v * MeshData.FLOATS
+            val x = mesh.vertices[base]
+            val y = mesh.vertices[base + 1]
+            val z = mesh.vertices[base + 2]
+            val nx = mesh.vertices[base + 3]
+            val ny = mesh.vertices[base + 4]
+            val nz = mesh.vertices[base + 5]
+            assertTrue("finite vertex", x.isFinite() && y.isFinite() && z.isFinite())
+            assertTrue("finite normal", nx.isFinite() && ny.isFinite() && nz.isFinite())
+            val length = sqrt(nx * nx + ny * ny + nz * nz)
+            assertTrue("unit normal, got $length", length > 0.9f && length < 1.1f)
+            assertTrue("radius $x,$z", abs(x) <= maxRadius && abs(z) <= maxRadius)
+        }
+    }
+
+    @Test
+    fun everyPieceIsAVolumeThatFitsItsSquare() {
+        for (type in 1..6) {
+            val mesh = Pieces.build(type)
+            check(mesh, 0.5f)
+            assertTrue("piece $type is a real volume", mesh.vertexCount > 200)
+
+            var bottom = Float.MAX_VALUE
+            var top = -Float.MAX_VALUE
+            for (v in 0 until mesh.vertexCount) {
+                val base = v * MeshData.FLOATS
+                val x = mesh.vertices[base]
+                val z = mesh.vertices[base + 2]
+                val y = mesh.vertices[base + 1]
+                assertTrue("piece $type stays inside its square", abs(x) <= 0.5f && abs(z) <= 0.5f)
+                assertTrue("piece $type stands on the board", y >= -0.001f)
+                if (y < bottom) bottom = y
+                if (y > top) top = y
+            }
+            assertEquals("piece $type starts on the board", 0f, bottom, 0.01f)
+            assertTrue("piece $type has a real height", top > 0.5f)
+            assertEquals("piece $type matches its stated height", Pieces.height(type), top, 0.09f)
+        }
+    }
+
+    @Test
+    fun piecesKeepTheirProportions() {
+        val pawn = heightOf(Pieces.build(PAWN))
+        val bishop = heightOf(Pieces.build(BISHOP))
+        val queen = heightOf(Pieces.build(QUEEN))
+        val king = heightOf(Pieces.build(KING))
+        val knight = heightOf(Pieces.build(KNIGHT))
+        val rook = heightOf(Pieces.build(ROOK))
+
+        assertTrue("king taller than queen", king > queen)
+        assertTrue("queen taller than bishop", queen > bishop)
+        assertTrue("bishop taller than pawn", bishop > pawn)
+        assertTrue("knight taller than pawn", knight > pawn)
+        assertTrue("rook taller than pawn", rook > pawn)
+        assertTrue("nothing towers over the board", king <= 1.15f)
+    }
+
+    @Test
+    fun theBoardIsSixtyFourUpwardFaces() {
+        val colors = IntArray(64) { if (it % 2 == 0) 0xFFEEDDCC.toInt() else 0xFF223344.toInt() }
+        val mesh = BoardGeometry.board(colors)
+        assertEquals(64 * 4, mesh.vertexCount)
+        assertEquals(64 * 6, mesh.indices.size)
+
+        for (v in 0 until mesh.vertexCount) {
+            val base = v * MeshData.FLOATS
+            assertEquals("the board lies flat", 0f, mesh.vertices[base + 1], 0f)
+            assertEquals("the board faces up", 1f, mesh.vertices[base + 4], 0.001f)
+            assertTrue(abs(mesh.vertices[base]) <= BoardGeometry.HALF)
+            assertTrue(abs(mesh.vertices[base + 2]) <= BoardGeometry.HALF)
+        }
+    }
+
+    @Test
+    fun theFrameSurroundsTheBoard() {
+        val mesh = BoardGeometry.frame(0xFF2A2630.toInt())
+        check(mesh, BoardGeometry.FRAME + 0.01f)
+        for (v in 0 until mesh.vertexCount) {
+            val base = v * MeshData.FLOATS
+            val x = abs(mesh.vertices[base])
+            val z = abs(mesh.vertices[base + 2])
+            assertTrue("the frame never covers the squares", x >= BoardGeometry.HALF - 0.001f)
+            assertTrue("the frame never covers the squares", z >= BoardGeometry.HALF - 0.001f)
+        }
+    }
+
+    @Test
+    fun markersLieFlatOnTheBoard() {
+        check(BoardGeometry.disc(0.145f, 0xB8F2B24A.toInt()), 0.2f)
+        check(BoardGeometry.ring(0.335f, 0.405f, 0xA0EE6B4D.toInt()), 0.45f)
+    }
+
+    @Test
+    fun squaresMapToTheBoardPlane() {
+        assertEquals(-3.5f, BoardGeometry.squareX(0), 0.0001f)
+        assertEquals(3.5f, BoardGeometry.squareX(7), 0.0001f)
+        assertEquals(3.5f, BoardGeometry.squareZ(0), 0.0001f)
+        assertEquals(-3.5f, BoardGeometry.squareZ(56), 0.0001f)
+        assertEquals(-3.5f, BoardGeometry.squareX(56), 0.0001f)
+    }
+
+    @Test
+    fun blendingStaysInsideTheColourSpace() {
+        assertEquals(0xFF000000.toInt(), BoardGeometry.blend(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0f))
+        assertEquals(0xFFFFFFFF.toInt(), BoardGeometry.blend(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 1f))
+        assertEquals(0x7F7F7F, BoardGeometry.blend(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f) and 0xFFFFFF)
+        val lifted = BoardGeometry.blend(0xFFEFE3CB.toInt(), 0xFFF2B24A.toInt(), 0.55f)
+        assertEquals(0xFF, (lifted ushr 24) and 0xFF)
     }
 }

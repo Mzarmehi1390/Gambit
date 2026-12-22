@@ -100,6 +100,11 @@ class GameStore(context: Context) {
         get() = prefs.getInt(KEY_PIECE_STYLE, 0)
         set(value) = prefs.edit().putInt(KEY_PIECE_STYLE, value).apply()
 
+    /** Whether the game screen shows the 3D board instead of the 2D one. */
+    var board3d: Boolean
+        get() = prefs.getBoolean(KEY_BOARD_3D, false)
+        set(value) = prefs.edit().putBoolean(KEY_BOARD_3D, value).apply()
+
     var timeControlKey: String
         get() = prefs.getString(KEY_TIME_CONTROL, TimeControl.BLITZ.key) ?: TimeControl.BLITZ.key
         set(value) = prefs.edit().putString(KEY_TIME_CONTROL, value).apply()
@@ -129,6 +134,7 @@ class GameStore(context: Context) {
         private const val KEY_OPENINGS = "openings"
         private const val KEY_BOARD_THEME = "board_theme"
         private const val KEY_PIECE_STYLE = "piece_style"
+        private const val KEY_BOARD_3D = "board_3d"
         private const val KEY_TIME_CONTROL = "time_control"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"

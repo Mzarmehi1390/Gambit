@@ -20,6 +20,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.GameStore
+import com.gambit.chess.gl.GlBoardView
+import com.gambit.chess.gl.GlSupport
 import com.gambit.chess.game.BISHOP
 import com.gambit.chess.game.BLACK
 import com.gambit.chess.game.Difficulty
@@ -41,6 +43,7 @@ import com.gambit.chess.game.typeOf
 import com.gambit.chess.ui.AvatarView
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.CapturedRow
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Palette
@@ -87,7 +90,14 @@ class GameActivity : Activity() {
 
     private lateinit var store: GameStore
 
-    private lateinit var board: BoardView
+    private lateinit var boardHost: FrameLayout
+    private lateinit var board2d: BoardView
+    private var board3d: GlBoardView? = null
+    private lateinit var board: BoardSurface
+    private var glAvailable = false
+    private var use3d = false
+    private lateinit var modeButton: IconButton
+
     private lateinit var statusText: TextView
     private lateinit var modeChip: TextView
     private lateinit var moveScroll: HorizontalScrollView
@@ -137,6 +147,7 @@ class GameActivity : Activity() {
         PieceArt.style = store.pieceStyle
 
         setContentView(buildUi())
+        applyBoard()
 
         val resumeId = intent.getLongExtra(EXTRA_RESUME_ID, 0L)
         if (resumeId != 0L) {
@@ -164,7 +175,8 @@ class GameActivity : Activity() {
         super.onResume()
         board.theme = BoardThemes.byIndex(store.boardTheme)
         PieceArt.style = store.pieceStyle
-        board.invalidate()
+        board.refresh()
+        board3d?.onResume()
         if (!thinking && !gameOver) clock?.resume(SystemClock.uptimeMillis())
         handler.removeCallbacks(ticker)
         handler.post(ticker)
@@ -172,6 +184,7 @@ class GameActivity : Activity() {
     }
 
     override fun onPause() {
+        board3d?.onPause()
         super.onPause()
         handler.removeCallbacks(ticker)
         clock?.pause(SystemClock.uptimeMillis())
@@ -196,10 +209,16 @@ class GameActivity : Activity() {
         column.addView(buildPlayerCard(true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
         column.addView(buildStatusLine(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(22f)))
 
-        board = BoardView(this)
-        board.onMove = { move -> onBoardMove(move) }
-        board.theme = BoardThemes.byIndex(store.boardTheme)
-        column.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        board2d = BoardView(this)
+        board2d.onMove = { move -> onBoardMove(move) }
+        board2d.theme = BoardThemes.byIndex(store.boardTheme)
+        boardHost = FrameLayout(this)
+        boardHost.addView(
+            board2d,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        board = board2d
+        column.addView(boardHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         column.addView(buildPlayerCard(false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
         column.addView(buildActionBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(54f)))
@@ -238,6 +257,14 @@ class GameActivity : Activity() {
         titles.addView(modeChip)
         titles.addView(title("GAMBIT", 16f, Palette.text, 0.22f))
         header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        glAvailable = GlSupport.available(this)
+        use3d = glAvailable && store.board3d
+        modeButton = IconButton(this, R.drawable.ic_cube, Palette.text)
+        modeButton.contentDescription = "Switch between the 2D and the 3D board"
+        modeButton.visibility = if (glAvailable) View.VISIBLE else View.GONE
+        modeButton.setOnClickListener { toggleBoardMode() }
+        header.addView(modeButton, LinearLayout.LayoutParams(dpi(36f), dpi(36f)).also { it.rightMargin = dpi(8f) })
 
         val newButton = IconButton(this, R.drawable.ic_new, Palette.text)
         newButton.contentDescription = "New game"
@@ -418,6 +445,57 @@ class GameActivity : Activity() {
         return frame
     }
 
+    // ---------------------------------------------------------------- 2D / 3D
+
+    private fun toggleBoardMode() {
+        if (!glAvailable) return
+        use3d = !use3d
+        store.board3d = use3d
+        applyBoard()
+    }
+
+    /**
+     * Shows the 2D or the 3D board and hands it the current position. The game, the
+     * clocks and the engine are never touched: both views read the same GameState.
+     */
+    private fun applyBoard() {
+        if (use3d && glAvailable) {
+            val view = board3d ?: GlBoardView(this).also { created ->
+                created.onMove = { move -> onBoardMove(move) }
+                boardHost.addView(
+                    created,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+                board3d = created
+            }
+            view.visibility = View.VISIBLE
+            board2d.visibility = View.GONE
+            board = view
+        } else {
+            board3d?.visibility = View.GONE
+            board2d.visibility = View.VISIBLE
+            board = board2d
+        }
+        modeButton.setTint(if (use3d && glAvailable) Palette.accent else Palette.text)
+        rebindBoard()
+        refreshUi()
+    }
+
+    /** Replays the current state onto whichever board is showing. */
+    private fun rebindBoard() {
+        board.theme = BoardThemes.byIndex(store.boardTheme)
+        board.flipped = flipped
+        board.state = game
+        board.interactive = !thinking && !gameOver && isHumanTurn()
+        if (moveHistory.isEmpty()) {
+            board.clearLastMove()
+        } else {
+            val last = moveHistory[moveHistory.size - 1]
+            board.setLastMove(Mv.from(last), Mv.to(last))
+        }
+        board.refresh()
+    }
+
     // ---------------------------------------------------------------- game flow
 
     private fun startNewGame() {
@@ -459,7 +537,7 @@ class GameActivity : Activity() {
         board.clearHint()
 
         val capture = game.board[Mv.to(move)] != EMPTY || Mv.flag(move) == Mv.EN_PASSANT
-        board.performHapticFeedback(
+        boardHost.performHapticFeedback(
             if (capture) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
         )
 

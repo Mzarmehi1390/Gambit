@@ -26,29 +26,29 @@ import kotlin.math.sin
 class BoardView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
-) : View(context, attrs) {
+) : View(context, attrs), BoardSurface {
 
-    var state: GameState? = null
+    override var state: GameState? = null
         set(value) {
             field = value
             invalidate()
         }
 
-    var flipped = false
+    override var flipped = false
         set(value) {
             field = value
             invalidate()
         }
 
     /** Square colours. Changing it drops the cached board surface so it repaints. */
-    var theme: BoardTheme = BoardThemes.ALL[0]
+    override var theme: BoardTheme = BoardThemes.ALL[0]
         set(value) {
             field = value
             cacheSpan = -1f
             invalidate()
         }
 
-    var interactive = true
+    override var interactive = true
         set(value) {
             field = value
             if (!value) {
@@ -60,7 +60,7 @@ class BoardView @JvmOverloads constructor(
             invalidate()
         }
 
-    var onMove: ((Int) -> Unit)? = null
+    override var onMove: ((Int) -> Unit)? = null
 
     private var cell = 0f
     private var ox = 0f
@@ -113,19 +113,19 @@ class BoardView @JvmOverloads constructor(
     private val hintPath = Path()
     private var hintPathKey = Long.MIN_VALUE
 
-    fun setLastMove(from: Int, to: Int) {
+    override fun setLastMove(from: Int, to: Int) {
         lastFrom = from
         lastTo = to
         invalidate()
     }
 
-    fun clearLastMove() {
+    override fun clearLastMove() {
         lastFrom = -1
         lastTo = -1
         invalidate()
     }
 
-    fun showHint(move: Int, durationMs: Long = 2600L) {
+    override fun showHint(move: Int, durationMs: Long) {
         hintFrom = Mv.from(move)
         hintTo = Mv.to(move)
         hintUntil = SystemClock.uptimeMillis() + durationMs
@@ -133,13 +133,13 @@ class BoardView @JvmOverloads constructor(
         postDelayed({ if (SystemClock.uptimeMillis() >= hintUntil) invalidate() }, durationMs + 30L)
     }
 
-    fun clearHint() {
+    override fun clearHint() {
         hintFrom = -1
         hintTo = -1
         invalidate()
     }
 
-    fun animateMove(from: Int, to: Int) {
+    override fun animateMove(from: Int, to: Int) {
         animFrom = from
         animTo = to
         animStart = SystemClock.uptimeMillis()
@@ -147,8 +147,12 @@ class BoardView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun cancelAnimation() {
+    override fun cancelAnimation() {
         animating = false
+    }
+
+    override fun refresh() {
+        invalidate()
     }
 
     private fun layoutGeometry() {

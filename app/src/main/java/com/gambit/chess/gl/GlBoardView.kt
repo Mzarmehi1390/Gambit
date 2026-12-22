@@ -1,0 +1,718 @@
+package com.gambit.chess.gl
+
+import android.content.Context
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.view.MotionEvent
+import com.gambit.chess.game.EMPTY
+import com.gambit.chess.game.GameState
+import com.gambit.chess.game.Mv
+import com.gambit.chess.game.WHITE
+import com.gambit.chess.game.colorOf
+import com.gambit.chess.game.typeOf
+import com.gambit.chess.ui.BoardSurface
+import com.gambit.chess.ui.BoardTheme
+import com.gambit.chess.ui.BoardThemes
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.ShortBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+private const val AMBER = 0xFFF2B24A.toInt()
+private const val CORAL = 0xFFEE6B4D.toInt()
+private const val MINT = 0xFF5AD2A8.toInt()
+private const val FRAME_COLOR = 0xFF2A2630.toInt()
+private const val MARK_COLOR = 0xB8F2B24A.toInt()
+private const val RING_COLOR = 0xA0EE6B4D.toInt()
+
+/** One immutable snapshot of everything the renderer needs for a frame. */
+internal class BoardFrame(
+    val version: Int,
+    val squares: IntArray,
+    val colors: IntArray,
+    val targets: IntArray,
+    val captures: IntArray,
+    val promoSquare: Int,
+    val promoPieces: IntArray
+)
+
+/** The camera the 3D board looks through: one fixed three-quarter view per side. */
+internal object Camera3D {
+    const val FOV = 42f
+    const val PITCH = 52.0
+    const val TARGET_Y = 0.15f
+    const val NEAR = 0.5f
+    const val FAR = 90f
+
+    /** Radius that has to stay in view: the board corners plus the tallest piece. */
+    private const val RADIUS = 6.1f
+
+    fun distance(aspect: Float): Float {
+        val halfV = Math.toRadians(FOV / 2.0)
+        val halfH = atan(tan(halfV) * aspect)
+        val half = min(halfV, halfH)
+        return (RADIUS / sin(half)).toFloat()
+    }
+
+    fun eye(aspect: Float, flipped: Boolean): FloatArray {
+        val d = distance(aspect)
+        val pitch = Math.toRadians(PITCH)
+        val azimuth = Math.toRadians(if (flipped) 180.0 else 0.0)
+        return floatArrayOf(
+            (d * cos(pitch) * sin(azimuth)).toFloat(),
+            (TARGET_Y + d * sin(pitch)).toFloat(),
+            (d * cos(pitch) * cos(azimuth)).toFloat()
+        )
+    }
+
+    fun viewMatrix(out: FloatArray, aspect: Float, flipped: Boolean) {
+        val e = eye(aspect, flipped)
+        Matrix.setLookAtM(out, 0, e[0], e[1], e[2], 0f, TARGET_Y, 0f, 0f, 1f, 0f)
+    }
+}
+
+/**
+ * The 3D board: a GLSurfaceView that draws the same [GameState] the 2D board draws, with
+ * lit volumes for the pieces and the board. Tapping a square selects a piece or plays a
+ * legal move; the selection, the last move, check and the legal targets are painted onto
+ * the board surface itself.
+ */
+class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
+
+    companion object {
+        const val PROMO_SPACING = 0.44f
+        const val PROMO_SCALE = 0.62f
+        const val PROMO_Y = 0.04f
+    }
+
+    private var gameState: GameState? = null
+    private var themeValue: BoardTheme = BoardThemes.ALL[0]
+    private var interactiveValue = true
+
+    private var selected = -1
+    private var targets: List<Int> = emptyList()
+    private var lastFrom = -1
+    private var lastTo = -1
+    private var hintFrom = -1
+    private var hintTo = -1
+    private var promoOptions: List<Int> = emptyList()
+    private var version = 0
+
+    @Volatile
+    internal var frame: BoardFrame? = null
+        private set
+
+    @Volatile
+    internal var flip = false
+        private set
+
+    private val renderer = BoardRenderer(this)
+
+    private val hintClear = Runnable {
+        hintFrom = -1
+        hintTo = -1
+        publish()
+    }
+
+    init {
+        setEGLContextClientVersion(2)
+        setRenderer(renderer)
+        renderMode = RENDERMODE_WHEN_DIRTY
+        preserveEGLContextOnPause = true
+        isFocusable = true
+    }
+
+    // ---------------------------------------------------------------- BoardSurface
+
+    override var state: GameState?
+        get() = gameState
+        set(value) {
+            gameState = value
+            publish()
+        }
+
+    override var flipped: Boolean
+        get() = flip
+        set(value) {
+            flip = value
+            publish()
+        }
+
+    override var interactive: Boolean
+        get() = interactiveValue
+        set(value) {
+            interactiveValue = value
+            if (!value) {
+                selected = -1
+                targets = emptyList()
+                promoOptions = emptyList()
+            }
+            publish()
+        }
+
+    override var theme: BoardTheme
+        get() = themeValue
+        set(value) {
+            themeValue = value
+            publish()
+        }
+
+    override var onMove: ((Int) -> Unit)? = null
+
+    override fun setLastMove(from: Int, to: Int) {
+        lastFrom = from
+        lastTo = to
+        publish()
+    }
+
+    override fun clearLastMove() {
+        lastFrom = -1
+        lastTo = -1
+        publish()
+    }
+
+    override fun showHint(move: Int, durationMs: Long) {
+        hintFrom = Mv.from(move)
+        hintTo = Mv.to(move)
+        publish()
+        removeCallbacks(hintClear)
+        postDelayed(hintClear, durationMs)
+    }
+
+    override fun clearHint() {
+        removeCallbacks(hintClear)
+        hintFrom = -1
+        hintTo = -1
+        publish()
+    }
+
+    /** Piece animation on the 3D board is its own step; a move lands immediately here. */
+    override fun animateMove(from: Int, to: Int) {
+        publish()
+    }
+
+    override fun cancelAnimation() {}
+
+    override fun refresh() {
+        publish()
+    }
+
+    // ---------------------------------------------------------------- scene
+
+    private fun publish() {
+        val st = gameState
+        val squares = IntArray(64)
+        val colors = IntArray(64)
+        if (st != null) {
+            System.arraycopy(st.board, 0, squares, 0, 64)
+            val kingSquare = if (st.inCheck(st.side)) st.kingSquare(st.side) else -1
+            for (sq in 0..63) {
+                val light = ((sq shr 3) + (sq and 7)) % 2 == 1
+                var color = if (light) themeValue.light else themeValue.dark
+                if (sq == lastFrom || sq == lastTo) color = BoardGeometry.blend(color, AMBER, 0.30f)
+                if (sq == selected) color = BoardGeometry.blend(color, AMBER, 0.55f)
+                if (sq == kingSquare) color = BoardGeometry.blend(color, CORAL, 0.55f)
+                if (hintFrom >= 0 && (sq == hintFrom || sq == hintTo)) color = BoardGeometry.blend(color, MINT, 0.45f)
+                colors[sq] = color
+            }
+        }
+
+        val targetSquares = IntArray(targets.size) { Mv.to(targets[it]) }
+        val captureSquares = ArrayList<Int>()
+        for (move in targets) {
+            val to = Mv.to(move)
+            if (st != null && (st.board[to] != EMPTY || Mv.flag(move) == Mv.EN_PASSANT)) captureSquares.add(to)
+        }
+
+        val promoSquare = if (promoOptions.isNotEmpty()) Mv.to(promoOptions[0]) else -1
+        val promoPieces = IntArray(promoOptions.size) { Mv.promo(promoOptions[it]) }
+
+        version++
+        frame = BoardFrame(
+            version = version,
+            squares = squares,
+            colors = colors,
+            targets = targetSquares,
+            captures = captureSquares.toIntArray(),
+            promoSquare = promoSquare,
+            promoPieces = promoPieces
+        )
+        requestRender()
+    }
+
+    // ---------------------------------------------------------------- touch
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!interactiveValue) return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val st = gameState ?: return true
+            if (promoOptions.isNotEmpty()) {
+                pickPromotion(event.x, event.y)
+                return true
+            }
+            val square = squareAt(event.x, event.y)
+            if (square < 0) return true
+
+            if (selected >= 0) {
+                val move = targets.firstOrNull { Mv.to(it) == square }
+                if (move != null) {
+                    if (Mv.promo(move) != 0) {
+                        promoOptions = targets.filter { Mv.to(it) == Mv.to(move) }
+                        selected = -1
+                        targets = emptyList()
+                        publish()
+                    } else {
+                        commit(move)
+                    }
+                    return true
+                }
+            }
+
+            val piece = st.board[square]
+            if (piece != EMPTY && colorOf(piece) == st.side) {
+                selected = square
+                targets = st.movesFrom(square)
+            } else {
+                selected = -1
+                targets = emptyList()
+            }
+            publish()
+            return true
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            performClick()
+            return true
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun commit(move: Int) {
+        selected = -1
+        targets = emptyList()
+        publish()
+        onMove?.invoke(move)
+    }
+
+    private fun pickPromotion(x: Float, y: Float) {
+        val options = promoOptions
+        if (options.isEmpty()) return
+        val centers = promoCenters()
+        if (centers.size < options.size * 2) return
+
+        var index = -1
+        var best = Float.MAX_VALUE
+        for (i in options.indices) {
+            val dx = centers[i * 2] - x
+            val dy = centers[i * 2 + 1] - y
+            val d = dx * dx + dy * dy
+            if (d < best) {
+                best = d
+                index = i
+            }
+        }
+        val limit = 0.22f * min(width, height)
+        if (index < 0 || best > limit * limit) {
+            promoOptions = emptyList()
+            publish()
+            return
+        }
+        val move = options.getOrNull(index) ?: return
+        promoOptions = emptyList()
+        publish()
+        onMove?.invoke(move)
+    }
+
+    // ---------------------------------------------------------------- picking
+
+    private fun viewProjection(): FloatArray {
+        val w = if (width > 0) width.toFloat() else 1f
+        val h = if (height > 0) height.toFloat() else 1f
+        val aspect = w / h
+        val projection = FloatArray(16)
+        val view = FloatArray(16)
+        Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
+        Camera3D.viewMatrix(view, aspect, flip)
+        val out = FloatArray(16)
+        Matrix.multiplyMM(out, 0, projection, 0, view, 0)
+        return out
+    }
+
+    private fun project(vp: FloatArray, x: Float, y: Float, z: Float): FloatArray {
+        val point = floatArrayOf(x, y, z, 1f)
+        val clip = FloatArray(4)
+        Matrix.multiplyMV(clip, 0, vp, 0, point, 0)
+        if (clip[3] == 0f) return floatArrayOf(0f, 0f)
+        val nx = clip[0] / clip[3]
+        val ny = clip[1] / clip[3]
+        return floatArrayOf((nx + 1f) * 0.5f * width, (1f - ny) * 0.5f * height)
+    }
+
+    /** Casts the touch onto the board plane and returns the square under it, or -1. */
+    private fun squareAt(x: Float, y: Float): Int {
+        if (width <= 0 || height <= 0) return -1
+        val vp = viewProjection()
+        val inverse = FloatArray(16)
+        if (!Matrix.invertM(inverse, 0, vp, 0)) return -1
+
+        val nx = 2f * x / width - 1f
+        val ny = 1f - 2f * y / height
+        val near = floatArrayOf(nx, ny, -1f, 1f)
+        val far = floatArrayOf(nx, ny, 1f, 1f)
+        val a = FloatArray(4)
+        val b = FloatArray(4)
+        Matrix.multiplyMV(a, 0, inverse, 0, near, 0)
+        Matrix.multiplyMV(b, 0, inverse, 0, far, 0)
+        if (a[3] == 0f || b[3] == 0f) return -1
+
+        val ax = a[0] / a[3]
+        val ay = a[1] / a[3]
+        val az = a[2] / a[3]
+        val bx = b[0] / b[3]
+        val by = b[1] / b[3]
+        val bz = b[2] / b[3]
+
+        val dy = by - ay
+        if (dy >= -1e-5f && dy <= 1e-5f) return -1
+        val t = -ay / dy
+        if (t < 0f) return -1
+
+        val hitX = ax + (bx - ax) * t
+        val hitZ = az + (bz - az) * t
+        val file = floor(hitX + BoardGeometry.HALF).toInt()
+        val rank = floor(BoardGeometry.HALF - hitZ).toInt()
+        if (file < 0 || file > 7 || rank < 0 || rank > 7) return -1
+        return rank * 8 + file
+    }
+
+    private fun promoCenters(): FloatArray {
+        if (promoOptions.isEmpty()) return FloatArray(0)
+        val square = Mv.to(promoOptions[0])
+        val vp = viewProjection()
+        val cx = BoardGeometry.squareX(square)
+        val cz = BoardGeometry.squareZ(square)
+        val out = FloatArray(promoOptions.size * 2)
+        for (i in promoOptions.indices) {
+            val x = cx + (i - 1.5f) * PROMO_SPACING
+            val p = project(vp, x, PROMO_Y + 0.3f, cz)
+            out[i * 2] = p[0]
+            out[i * 2 + 1] = p[1]
+        }
+        return out
+    }
+}
+
+/** A vertex buffer and an index buffer for one mesh, owned by the GL thread. */
+internal class GlMesh(data: MeshData) {
+
+    private var vertexBuffer: FloatBuffer = allocateFloats(data.vertices.size, data.vertices)
+    private var indexBuffer: ShortBuffer = allocateShorts(data.indices.size, data.indices)
+    private var indexCount: Int = data.indices.size
+
+    fun update(data: MeshData) {
+        if (data.vertices.size == vertexBuffer.capacity()) {
+            vertexBuffer.position(0)
+            vertexBuffer.put(data.vertices)
+            vertexBuffer.position(0)
+        } else {
+            vertexBuffer = allocateFloats(data.vertices.size, data.vertices)
+        }
+        if (data.indices.size != indexCount) {
+            indexBuffer = allocateShorts(data.indices.size, data.indices)
+            indexCount = data.indices.size
+        }
+    }
+
+    fun draw(aPos: Int, aNormal: Int, aColor: Int) {
+        if (indexCount == 0) return
+        val stride = MeshData.FLOATS * 4
+        vertexBuffer.position(0)
+        GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, stride, vertexBuffer)
+        vertexBuffer.position(3)
+        GLES20.glVertexAttribPointer(aNormal, 3, GLES20.GL_FLOAT, false, stride, vertexBuffer)
+        vertexBuffer.position(6)
+        GLES20.glVertexAttribPointer(aColor, 4, GLES20.GL_FLOAT, false, stride, vertexBuffer)
+        indexBuffer.position(0)
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexCount, GLES20.GL_UNSIGNED_SHORT, indexBuffer)
+    }
+
+    private fun allocateFloats(size: Int, values: FloatArray): FloatBuffer {
+        val buffer = ByteBuffer.allocateDirect(size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        buffer.put(values)
+        buffer.position(0)
+        return buffer
+    }
+
+    private fun allocateShorts(size: Int, values: ShortArray): ShortBuffer {
+        val buffer = ByteBuffer.allocateDirect(size * 2).order(ByteOrder.nativeOrder()).asShortBuffer()
+        buffer.put(values)
+        buffer.position(0)
+        return buffer
+    }
+}
+
+/** Compiles and links the two shaders the board and the pieces are drawn with. */
+internal object GlProgram {
+
+    fun build(vertexSource: String, fragmentSource: String): Int {
+        val vertex = compile(GLES20.GL_VERTEX_SHADER, vertexSource)
+        val fragment = compile(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
+        if (vertex == 0 || fragment == 0) return 0
+        val program = GLES20.glCreateProgram()
+        if (program == 0) return 0
+        GLES20.glAttachShader(program, vertex)
+        GLES20.glAttachShader(program, fragment)
+        GLES20.glLinkProgram(program)
+        val status = IntArray(1)
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
+        GLES20.glDeleteShader(vertex)
+        GLES20.glDeleteShader(fragment)
+        if (status[0] == 0) {
+            GLES20.glDeleteProgram(program)
+            return 0
+        }
+        return program
+    }
+
+    private fun compile(type: Int, source: String): Int {
+        val shader = GLES20.glCreateShader(type)
+        if (shader == 0) return 0
+        GLES20.glShaderSource(shader, source)
+        GLES20.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+        if (status[0] == 0) {
+            GLES20.glDeleteShader(shader)
+            return 0
+        }
+        return shader
+    }
+}
+
+/**
+ * Draws one frame: the lit board, the bevelled frame, the move markers and every piece as
+ * a volumetric mesh. Nothing here decides the game; it only renders the snapshot the
+ * board view publishes, so the rules and the engine stay the single source of truth.
+ */
+internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Renderer {
+
+    private var surfaceW = 1
+    private var surfaceH = 1
+
+    private var program = 0
+    private var aPos = 0
+    private var aNormal = 0
+    private var aColor = 0
+    private var uViewProj = 0
+    private var uModel = 0
+    private var uBase = 0
+    private var uLightDir = 0
+    private var uLightColor = 0
+    private var uAmbient = 0
+    private var uEye = 0
+    private var uSpecular = 0
+    private var uShininess = 0
+
+    private var boardMesh: GlMesh? = null
+    private var frameMesh: GlMesh? = null
+    private val pieceMeshes = arrayOfNulls<GlMesh>(7)
+    private var discMesh: GlMesh? = null
+    private var ringMesh: GlMesh? = null
+
+    private var builtVersion = -1
+
+    private val projection = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private val viewProjection = FloatArray(16)
+    private val model = FloatArray(16)
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        program = GlProgram.build(VERTEX_SHADER, FRAGMENT_SHADER)
+        aPos = GLES20.glGetAttribLocation(program, "aPos")
+        aNormal = GLES20.glGetAttribLocation(program, "aNormal")
+        aColor = GLES20.glGetAttribLocation(program, "aColor")
+        uViewProj = GLES20.glGetUniformLocation(program, "uViewProj")
+        uModel = GLES20.glGetUniformLocation(program, "uModel")
+        uBase = GLES20.glGetUniformLocation(program, "uBase")
+        uLightDir = GLES20.glGetUniformLocation(program, "uLightDir")
+        uLightColor = GLES20.glGetUniformLocation(program, "uLightColor")
+        uAmbient = GLES20.glGetUniformLocation(program, "uAmbient")
+        uEye = GLES20.glGetUniformLocation(program, "uEye")
+        uSpecular = GLES20.glGetUniformLocation(program, "uSpecular")
+        uShininess = GLES20.glGetUniformLocation(program, "uShininess")
+
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glClearColor(0.031f, 0.043f, 0.067f, 1f)
+
+        boardMesh = GlMesh(BoardGeometry.board(IntArray(64) { 0xFF7C7C7C.toInt() }))
+        frameMesh = GlMesh(BoardGeometry.frame(FRAME_COLOR))
+        discMesh = GlMesh(BoardGeometry.disc(0.145f, MARK_COLOR))
+        ringMesh = GlMesh(BoardGeometry.ring(0.335f, 0.405f, RING_COLOR))
+        for (type in 1..6) pieceMeshes[type] = GlMesh(Pieces.build(type))
+        builtVersion = -1
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        surfaceW = if (width > 0) width else 1
+        surfaceH = if (height > 0) height else 1
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        GLES20.glViewport(0, 0, surfaceW, surfaceH)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+
+        val snapshot = view.frame ?: return
+        if (program == 0) return
+
+        val aspect = surfaceW.toFloat() / surfaceH.toFloat()
+        Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
+        Camera3D.viewMatrix(viewMatrix, aspect, view.flip)
+        Matrix.multiplyMM(viewProjection, 0, projection, 0, viewMatrix, 0)
+        val eye = Camera3D.eye(aspect, view.flip)
+
+        GLES20.glUseProgram(program)
+        GLES20.glEnableVertexAttribArray(aPos)
+        GLES20.glEnableVertexAttribArray(aNormal)
+        GLES20.glEnableVertexAttribArray(aColor)
+        GLES20.glUniformMatrix4fv(uViewProj, 1, false, viewProjection, 0)
+        GLES20.glUniform3f(uLightDir, 0.45f, 0.82f, 0.36f)
+        GLES20.glUniform3f(uLightColor, 1.0f, 0.97f, 0.92f)
+        GLES20.glUniform3f(uAmbient, 0.30f, 0.32f, 0.36f)
+        GLES20.glUniform3f(uEye, eye[0], eye[1], eye[2])
+
+        if (snapshot.version != builtVersion) {
+            boardMesh?.update(BoardGeometry.board(snapshot.colors))
+            builtVersion = snapshot.version
+        }
+
+        place(0f, 0f, 0f, 0f, 1f)
+        GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+        GLES20.glUniform1f(uSpecular, 0.07f)
+        GLES20.glUniform1f(uShininess, 14f)
+        boardMesh?.draw(aPos, aNormal, aColor)
+
+        place(0f, 0f, 0f, 0f, 1f)
+        GLES20.glUniform1f(uSpecular, 0.55f)
+        GLES20.glUniform1f(uShininess, 52f)
+        frameMesh?.draw(aPos, aNormal, aColor)
+
+        GLES20.glUniform1f(uSpecular, 0f)
+        GLES20.glUniform1f(uShininess, 8f)
+        for (square in snapshot.targets) {
+            place(BoardGeometry.squareX(square), 0.006f, BoardGeometry.squareZ(square), 0f, 1f)
+            discMesh?.draw(aPos, aNormal, aColor)
+        }
+        for (square in snapshot.captures) {
+            place(BoardGeometry.squareX(square), 0.006f, BoardGeometry.squareZ(square), 0f, 1f)
+            ringMesh?.draw(aPos, aNormal, aColor)
+        }
+
+        for (square in 0..63) {
+            val piece = snapshot.squares[square]
+            if (piece == EMPTY) continue
+            val mesh = pieceMeshes[typeOf(piece)] ?: continue
+            val white = colorOf(piece) == WHITE
+            place(
+                BoardGeometry.squareX(square),
+                0f,
+                BoardGeometry.squareZ(square),
+                if (white) 0f else 180f,
+                1f
+            )
+            GLES20.glUniform3f(uBase, if (white) 0.94f else 0.17f, if (white) 0.91f else 0.20f, if (white) 0.84f else 0.27f)
+            GLES20.glUniform1f(uSpecular, 0.35f)
+            GLES20.glUniform1f(uShininess, 42f)
+            mesh.draw(aPos, aNormal, aColor)
+        }
+
+        if (snapshot.promoSquare >= 0) {
+            val cx = BoardGeometry.squareX(snapshot.promoSquare)
+            val cz = BoardGeometry.squareZ(snapshot.promoSquare)
+            for (i in snapshot.promoPieces.indices) {
+                val mesh = pieceMeshes[snapshot.promoPieces[i]] ?: continue
+                place(
+                    cx + (i - 1.5f) * GlBoardView.PROMO_SPACING,
+                    GlBoardView.PROMO_Y,
+                    cz,
+                    0f,
+                    GlBoardView.PROMO_SCALE
+                )
+                GLES20.glUniform3f(uBase, 0.96f, 0.85f, 0.60f)
+                GLES20.glUniform1f(uSpecular, 0.45f)
+                GLES20.glUniform1f(uShininess, 40f)
+                mesh.draw(aPos, aNormal, aColor)
+            }
+        }
+    }
+
+    private fun place(x: Float, y: Float, z: Float, degrees: Float, scale: Float) {
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, y, z)
+        if (degrees != 0f) Matrix.rotateM(model, 0, degrees, 0f, 1f, 0f)
+        if (scale != 1f) Matrix.scaleM(model, 0, scale, scale, scale)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+    }
+
+    private companion object {
+        const val VERTEX_SHADER = """
+            attribute vec3 aPos;
+            attribute vec3 aNormal;
+            attribute vec4 aColor;
+            uniform mat4 uViewProj;
+            uniform mat4 uModel;
+            varying vec3 vNormal;
+            varying vec3 vWorld;
+            varying vec4 vColor;
+            void main() {
+                vec4 world = uModel * vec4(aPos, 1.0);
+                vWorld = world.xyz;
+                vNormal = (uModel * vec4(aNormal, 0.0)).xyz;
+                vColor = aColor;
+                gl_Position = uViewProj * world;
+            }
+        """
+
+        const val FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform vec3 uBase;
+            uniform vec3 uLightDir;
+            uniform vec3 uLightColor;
+            uniform vec3 uAmbient;
+            uniform vec3 uEye;
+            uniform float uSpecular;
+            uniform float uShininess;
+            varying vec3 vNormal;
+            varying vec3 vWorld;
+            varying vec4 vColor;
+            void main() {
+                vec3 n = normalize(vNormal);
+                vec3 l = normalize(uLightDir);
+                vec3 v = normalize(uEye - vWorld);
+                vec3 h = normalize(l + v);
+                float diff = max(dot(n, l), 0.0);
+                float fill = max(dot(n, normalize(vec3(-0.5, 0.35, -0.8))), 0.0) * 0.22;
+                float spec = pow(max(dot(n, h), 0.0), uShininess) * uSpecular;
+                float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
+                vec3 base = vColor.rgb * uBase;
+                vec3 color = base * (uAmbient + uLightColor * (diff + fill)) + uLightColor * spec + base * rim;
+                gl_FragColor = vec4(color, vColor.a);
+            }
+        """
+    }
+}

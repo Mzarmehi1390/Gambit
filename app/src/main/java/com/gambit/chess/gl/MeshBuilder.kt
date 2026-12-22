@@ -1,0 +1,263 @@
+package com.gambit.chess.gl
+
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * One draw call worth of geometry: position (3), normal (3) and colour (4) per vertex,
+ * with 16 bit indices. Plain arrays, so the shape code never touches OpenGL and can be
+ * tested on the JVM.
+ */
+class MeshData(val vertices: FloatArray, val indices: ShortArray) {
+    val vertexCount: Int get() = vertices.size / FLOATS
+
+    companion object {
+        const val FLOATS = 10
+    }
+}
+
+/** Builds the meshes the 3D board draws: lattices, sweeps, rings and flat shapes. */
+class MeshBuilder {
+
+    private val verts = ArrayList<Float>()
+    private val indices = ArrayList<Short>()
+
+    val vertexCount: Int get() = verts.size / MeshData.FLOATS
+
+    fun build(): MeshData = MeshData(verts.toFloatArray(), indices.toShortArray())
+
+    fun vertex(
+        x: Float,
+        y: Float,
+        z: Float,
+        nx: Float,
+        ny: Float,
+        nz: Float,
+        color: FloatArray
+    ): Int {
+        verts.add(x)
+        verts.add(y)
+        verts.add(z)
+        verts.add(nx)
+        verts.add(ny)
+        verts.add(nz)
+        verts.add(color[0])
+        verts.add(color[1])
+        verts.add(color[2])
+        verts.add(color[3])
+        return vertexCount - 1
+    }
+
+    fun triangle(a: Int, b: Int, c: Int) {
+        indices.add(a.toShort())
+        indices.add(b.toShort())
+        indices.add(c.toShort())
+    }
+
+    fun quadIndices(a: Int, b: Int, c: Int, d: Int) {
+        triangle(a, b, c)
+        triangle(a, c, d)
+    }
+
+    /** A flat four point face; its normal comes from its own corners. */
+    fun quad(p0: FloatArray, p1: FloatArray, p2: FloatArray, p3: FloatArray, color: FloatArray) {
+        val n = normal(p0, p1, p2)
+        val a = vertex(p0[0], p0[1], p0[2], n[0], n[1], n[2], color)
+        val b = vertex(p1[0], p1[1], p1[2], n[0], n[1], n[2], color)
+        val c = vertex(p2[0], p2[1], p2[2], n[0], n[1], n[2], color)
+        val d = vertex(p3[0], p3[1], p3[2], n[0], n[1], n[2], color)
+        quadIndices(a, b, c, d)
+    }
+
+    /**
+     * A surface of revolution around the Y axis. The profile is a list of (radius, height)
+     * pairs from the bottom of the piece to the top; normals come from the profile tangent,
+     * so the turned shape shades smoothly like the object it represents.
+     */
+    fun lathe(profile: FloatArray, segments: Int, color: FloatArray) {
+        val points = profile.size / 2
+        if (points < 2 || segments < 3) return
+
+        val nr = FloatArray(points)
+        val ny = FloatArray(points)
+        for (i in 0 until points) {
+            val i0 = if (i > 0) i - 1 else 0
+            val i1 = if (i < points - 1) i + 1 else points - 1
+            val dr = profile[i1 * 2] - profile[i0 * 2]
+            val dy = profile[i1 * 2 + 1] - profile[i0 * 2 + 1]
+            val len = sqrt(dr * dr + dy * dy)
+            if (len < 1e-6f) {
+                nr[i] = 1f
+                ny[i] = 0f
+            } else {
+                nr[i] = dy / len
+                ny[i] = -dr / len
+            }
+        }
+
+        val start = vertexCount
+        val ring = segments + 1
+        for (i in 0 until points) {
+            val radius = profile[i * 2]
+            val y = profile[i * 2 + 1]
+            for (j in 0..segments) {
+                val angle = TWO_PI * j / segments
+                val cs = cos(angle)
+                val sn = sin(angle)
+                vertex(radius * cs, y, radius * sn, nr[i] * cs, ny[i], nr[i] * sn, color)
+            }
+        }
+
+        for (i in 0 until points - 1) {
+            for (j in 0 until segments) {
+                val a = start + i * ring + j
+                val b = a + ring
+                quadIndices(a, b, b + 1, a + 1)
+            }
+        }
+    }
+
+    /**
+     * A tube swept along a spine in the Z-Y plane, with an elliptical cross section that
+     * changes radius from point to point. The knight's neck and head are built from this.
+     * Forward is -Z, so white pieces face the black side and a half turn fixes the rest.
+     */
+    fun sweep(spine: FloatArray, radii: FloatArray, segments: Int, color: FloatArray) {
+        val points = radii.size
+        if (points < 2 || segments < 3) return
+        if (spine.size < points * 2) return
+
+        val nz = FloatArray(points)
+        val ny = FloatArray(points)
+        val tz = FloatArray(points)
+        val ty = FloatArray(points)
+        for (i in 0 until points) {
+            val i0 = if (i > 0) i - 1 else 0
+            val i1 = if (i < points - 1) i + 1 else points - 1
+            val dz = spine[i1 * 2] - spine[i0 * 2]
+            val dy = spine[i1 * 2 + 1] - spine[i0 * 2 + 1]
+            val len = sqrt(dz * dz + dy * dy)
+            if (len < 1e-6f) {
+                tz[i] = 0f
+                ty[i] = 1f
+                nz[i] = 1f
+                ny[i] = 0f
+            } else {
+                tz[i] = dz / len
+                ty[i] = dy / len
+                nz[i] = dy / len
+                ny[i] = -dz / len
+            }
+        }
+
+        val start = vertexCount
+        val ring = segments + 1
+        for (i in 0 until points) {
+            val radius = if (radii[i] < 1e-4f) 1e-4f else radii[i]
+            val narrow = radius * NARROW
+            val z = spine[i * 2]
+            val y = spine[i * 2 + 1]
+            for (j in 0..segments) {
+                val angle = TWO_PI * j / segments
+                val cs = cos(angle)
+                val sn = sin(angle)
+                val px = narrow * sn
+                val pz = z + nz[i] * radius * cs
+                val py = y + ny[i] * radius * cs
+                val ax = sn / narrow
+                val ay = ny[i] * cs / radius
+                val az = nz[i] * cs / radius
+                val len = sqrt(ax * ax + ay * ay + az * az)
+                if (len > 1e-6f) {
+                    vertex(px, py, pz, ax / len, ay / len, az / len, color)
+                } else {
+                    vertex(px, py, pz, 0f, 0f, 1f, color)
+                }
+            }
+        }
+
+        for (i in 0 until points - 1) {
+            for (j in 0 until segments) {
+                val a = start + i * ring + j
+                val b = a + ring
+                quadIndices(a, b, b + 1, a + 1)
+            }
+        }
+
+        // Close both ends so the tube is a solid volume, not an open shell.
+        cap(start, segments, spine[0], spine[1], -tz[0], -ty[0], color)
+        val last = points - 1
+        val lastStart = start + last * ring
+        cap(lastStart, segments, spine[last * 2], spine[last * 2 + 1], tz[last], ty[last], color)
+    }
+
+    private fun cap(
+        ringStart: Int,
+        segments: Int,
+        z: Float,
+        y: Float,
+        nz: Float,
+        ny: Float,
+        color: FloatArray
+    ) {
+        val center = vertex(0f, y, z, 0f, ny, nz, color)
+        for (j in 0 until segments) {
+            val a = ringStart + j
+            val b = ringStart + j + 1
+            if (ny >= 0f) triangle(center, a, b) else triangle(center, b, a)
+        }
+    }
+
+    /** A horizontal disc at height [y], facing up: the legal move marker. */
+    fun disc(radius: Float, y: Float, color: FloatArray, segments: Int = 20) {
+        val center = vertex(0f, y, 0f, 0f, 1f, 0f, color)
+        val first = vertexCount
+        for (j in 0..segments) {
+            val angle = TWO_PI * j / segments
+            vertex(radius * cos(angle), y, radius * sin(angle), 0f, 1f, 0f, color)
+        }
+        for (j in 0 until segments) {
+            triangle(center, first + j, first + j + 1)
+        }
+    }
+
+    /** A flat ring at height [y], facing up: the marker for a capture target. */
+    fun ring(inner: Float, outer: Float, y: Float, color: FloatArray, segments: Int = 24) {
+        val first = vertexCount
+        for (j in 0..segments) {
+            val angle = TWO_PI * j / segments
+            val cs = cos(angle)
+            val sn = sin(angle)
+            vertex(outer * cs, y, outer * sn, 0f, 1f, 0f, color)
+            vertex(inner * cs, y, inner * sn, 0f, 1f, 0f, color)
+        }
+        for (j in 0 until segments) {
+            val a = first + j * 2
+            quadIndices(a, a + 2, a + 3, a + 1)
+        }
+    }
+
+    private fun normal(a: FloatArray, b: FloatArray, c: FloatArray): FloatArray {
+        val ux = b[0] - a[0]
+        val uy = b[1] - a[1]
+        val uz = b[2] - a[2]
+        val vx = c[0] - a[0]
+        val vy = c[1] - a[1]
+        val vz = c[2] - a[2]
+        var nx = uy * vz - uz * vy
+        var ny = uz * vx - ux * vz
+        var nz = ux * vy - uy * vx
+        val len = sqrt(nx * nx + ny * ny + nz * nz)
+        if (len < 1e-6f) return floatArrayOf(0f, 1f, 0f)
+        nx /= len
+        ny /= len
+        nz /= len
+        return floatArrayOf(nx, ny, nz)
+    }
+
+    companion object {
+        private const val TWO_PI = 6.2831855f
+        private const val NARROW = 0.78f
+    }
+}

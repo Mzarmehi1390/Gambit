@@ -133,9 +133,11 @@ class CapturedRow @JvmOverloads constructor(context: Context, attrs: AttributeSe
 class IconButton(
     context: Context,
     private val iconRes: Int,
-    private val tint: Int = Palette.text,
+    tint: Int = Palette.text,
     private val filled: Boolean = false
 ) : View(context) {
+
+    private var tintValue = tint
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val icon: Drawable? = run {
@@ -144,6 +146,14 @@ class IconButton(
         d
     }
     private val bounds = Rect()
+
+    /** Re-tints the icon in place: the 2D/3D switch uses it to show which view is live. */
+    fun setTint(color: Int) {
+        if (tintValue == color) return
+        tintValue = color
+        icon?.setTint(color)
+        invalidate()
+    }
 
     init {
         isClickable = true
