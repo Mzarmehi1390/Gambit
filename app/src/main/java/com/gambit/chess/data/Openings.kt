@@ -84,7 +84,7 @@ object Openings {
         Opening(
             id = "kid",
             name = "King's Indian Defence",
-            idea = "Black lets White take the centre, then strikes it with ...e5 and "...c5".",
+            idea = "Black lets White take the centre, then strikes it with ...e5 and ...c5.",
             trainWhite = false,
             moves = listOf("d4", "Nf6", "c4", "g6", "Nc3", "Bg7", "e4", "d6", "Nf3", "O-O", "Be2", "e5"),
             notes = listOf(
