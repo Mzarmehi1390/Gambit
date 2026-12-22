@@ -17,6 +17,7 @@ import com.gambit.chess.game.WHITE
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.ChipRow
 import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow

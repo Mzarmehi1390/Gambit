@@ -9,10 +9,14 @@ projects. Both are used unmodified; nothing was redrawn by hand.
 
 - Library: [Lucide](https://lucide.dev) — a community icon set of 1500+ consistent 24px
   stroke icons.
-- Files used: `plus`, `undo-2`, `lightbulb`, `arrow-up-down`, `flag`, `settings-2`.
+- Files used: `plus`, `undo-2`, `lightbulb`, `arrow-up-down`, `flag`, `settings-2`,
+  `play`, `puzzle`, `book-open`, `save`, `palette`, `arrow-left`, `chevron-left`,
+  `chevron-right`, `clock`, `users`, `bot`, `flame`, `check`, `x`, `rotate-ccw`, `trophy`.
 - Converted from the official SVG sources to Android vector drawables: the `d` attributes,
   stroke width (2), round caps and round joins are unchanged. Only the stroke colour is
-  fixed to white so the drawable can be tinted at runtime.
+  fixed to white so the drawable can be tinted at runtime; `circle` and `rect` elements
+  became the equivalent path commands, and the four filled dots of `palette` keep their
+  fill.
 - Licence: ISC. https://github.com/lucide-icons/lucide/blob/main/LICENSE
 
 Every interface icon in the app comes from this one family, so weight, corner radius and
@@ -34,6 +38,10 @@ optical size stay consistent.
 
 The piece artwork stays under CC BY-SA 3.0 and is attributed here and in the app's about
 sheet; the surrounding application code is not a derivative of it.
+
+The Themes screen offers two renderings of this one set: *Classic* draws the files as
+they are, *Soft* applies a colour matrix (a contrast lift) when the piece is rasterised.
+No shape is redrawn or replaced.
 
 ## Fonts
 
