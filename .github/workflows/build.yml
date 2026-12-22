@@ -26,6 +26,20 @@ jobs:
       - name: Unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Report test failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, re
+          paths = glob.glob("app/build/test-results/testDebugUnitTest/*.xml")
+          if not paths:
+              print("::error::No test results produced - compilation probably failed before tests ran")
+          for path in paths:
+              data = open(path, encoding="utf-8", errors="replace").read()
+              for m in re.finditer(r'<testcase name="([^"]+)"[^>]*>\s*<failure[^>]*message="([^"]*)"', data):
+                  print("::error::" + m.group(1) + ": " + m.group(2)[:300].replace("\n", " "))
+          PY
+
       - name: Assemble debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 

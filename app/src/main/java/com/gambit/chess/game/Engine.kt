@@ -62,15 +62,6 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
             if (iterBest > MATE - 1000) break
         }
 
-        if (difficulty == Difficulty.MEDIUM && rng.nextFloat() < 0.12f && list.size > 1) {
-            val alt = list[rng.nextInt(list.size)]
-            if (alt != best) {
-                st.makeMove(alt)
-                val swing = negamax(1, -INF, INF, 1)
-                st.unmakeMove()
-                if (swing > -400) return alt
-            }
-        }
         return best
     }
 
