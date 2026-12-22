@@ -1,15 +1,28 @@
 # Gambit — Chess
 
-A complete Android chess game: play a friend on one device, or take on the engine at
-Easy, Medium or Hard. Custom board, professionally drawn pieces and icons, no UI framework
-— every pixel is drawn on a Canvas.
+A complete Android chess game: a home screen, a mode screen, and the game itself — play a
+friend on one device, or take on the engine at Easy, Medium or Hard, with real clocks.
+Plus a daily puzzle, an opening trainer, a game review, a local library and board themes.
+
+## The screens
+
+| Screen | What it does |
+|---|---|
+| **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
+| **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
+| **Game** | Board, clocks, move strip, hint, undo, flip, resign, result card |
+| **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side |
+| **Puzzles** | One daily tactic, streak counter, hint, solution |
+| **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
+| **Library** | Every finished or unfinished game, replay in review or resume |
+| **Themes** | Three board palettes, two piece renderings, live preview |
 
 ## What's inside
 
 **Rules** — full legal move generation: castling, en passant, promotion, check,
 checkmate, stalemate, the fifty-move rule, threefold repetition and insufficient
-material. Moves are written in standard algebraic notation (SAN) in the move strip, and
-positions import and export as FEN.
+material. Moves are written in standard algebraic notation (SAN), positions import and
+export as FEN, and finished games export as PGN.
 
 **Engine** — alpha-beta negamax with iterative deepening, quiescence search,
 MVV-LVA capture ordering, killer and history heuristics, piece-square tables and a
@@ -21,9 +34,26 @@ bishop-pair bonus. It runs on its own thread, so the board never blocks.
 | Medium | 4 ply        | 1.1 s       | Solid club level                |
 | Hard   | 7 ply        | 2.6 s       | Deep, tactical, punishes errors |
 
+**Clocks** — bullet 1+0, blitz 3+2, rapid 10+0 or no clock. Only the side to move is
+charged, the increment arrives with the move, the clock pauses while the engine thinks,
+and a flag ends the game.
+
+**Review** — the same engine scores every position of a finished game. Each move is
+compared with the best move found on the same scale and classified as best, good,
+inaccuracy, mistake or blunder; the screen shows an evaluation bar, the best move and the
+accuracy per side. Analysis runs on a worker thread with a cancel button.
+
+**Puzzles** — a bundled set of mate-in-one, mate-in-two and material-win positions, one
+per local day. A hint after the first miss, the solution after the second; the streak
+counts consecutive days and resets when a day is missed.
+
+**Openings** — the Italian Game, the Sicilian Najdorf, the Queen's Gambit Declined and the
+King's Indian, each with a note per move. The app plays the other side; leaving the book
+is reported with the move that was expected.
+
 **Interface** — tap or drag pieces, legal-move dots, last-move and check highlights,
-animated moves, in-board promotion picker, hint arrow, undo, board flip, captured
-pieces with material count, resignation and a result card with instant rematch.
+animated moves, in-board promotion picker, hint arrow, undo, board flip, captured pieces
+with material count and a result card.
 
 **Assets** — interface icons from [Lucide](https://lucide.dev) (ISC) and the Cburnett
 Staunton piece set (CC BY-SA 3.0), both shipped as vector drawables. See
@@ -33,15 +63,29 @@ Staunton piece set (CC BY-SA 3.0), both shipped as vector drawables. See
 
 ```
 app/src/main/java/com/gambit/chess/
-  MainActivity.kt          screen, game flow, dialogs, engine threading
+  MainActivity.kt          home screen
+  SetupActivity.kt         opponent, difficulty, colour, time control
+  GameActivity.kt          game: board, clocks, engine, saving
+  ReviewActivity.kt        evaluation bar, best moves, verdicts
+  PuzzlesActivity.kt       daily puzzle and streak
+  OpeningsActivity.kt      opening trainer
+  LibraryActivity.kt       saved games
+  ThemesActivity.kt        board palettes and piece rendering
   game/Chess.kt            board representation, move generation, SAN, FEN
   game/Engine.kt           search and evaluation
-  ui/Theme.kt              palette, dp helpers, text and shape builders
+  game/Clock.kt            time controls and the two clocks
+  game/Analysis.kt         review, verdicts, win percentage
+  data/Archive.kt          saved-game record and its plain-text codec
+  data/GameStore.kt        preferences, library, stats, progress
+  data/Puzzles.kt          bundled puzzles, rules, streak
+  data/Openings.kt         bundled lines, SAN lookup, trainer
+  ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
-  ui/Widgets.kt            backdrop, avatar, captured pieces, icon buttons
+  ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons
+  ui/Components.kt         shared screen furniture: top bar, pills, chips, cards
 app/src/test/java/com/gambit/chess/
-  ChessTest.kt             rules, perft and engine tests
+  ChessTest.kt             rules, engine, clocks, review, puzzles, openings, archive
 ```
 
 ## Tests
@@ -53,7 +97,8 @@ gradle testDebugUnitTest
 The suite covers perft node counts for the start position and Kiwipete, castling
 legality (including castling through check), en passant, promotion, checkmate,
 stalemate, insufficient material, FEN round-trips, SAN disambiguation, make/unmake
-integrity and engine move legality.
+integrity, engine move legality, clock charging and flagging, review verdicts, the
+archive codec, and every bundled puzzle and opening line.
 
 ## Build
 
@@ -75,4 +120,3 @@ scroll to Artifacts, download and install it on the phone.
 
 Enable "install unknown apps" for your file manager or browser, copy the APK to the
 device and open it. Android 5.0 or newer.
-

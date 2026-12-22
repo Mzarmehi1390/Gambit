@@ -1,0 +1,929 @@
+package com.gambit.chess
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.gambit.chess.data.ArchivedGame
+import com.gambit.chess.data.GameStore
+import com.gambit.chess.game.BISHOP
+import com.gambit.chess.game.BLACK
+import com.gambit.chess.game.Difficulty
+import com.gambit.chess.game.EMPTY
+import com.gambit.chess.game.Engine
+import com.gambit.chess.game.GameClock
+import com.gambit.chess.game.GameState
+import com.gambit.chess.game.KNIGHT
+import com.gambit.chess.game.Mv
+import com.gambit.chess.game.PAWN
+import com.gambit.chess.game.QUEEN
+import com.gambit.chess.game.ROOK
+import com.gambit.chess.game.TimeControl
+import com.gambit.chess.game.TYPE_VALUES
+import com.gambit.chess.game.WHITE
+import com.gambit.chess.game.colorOf
+import com.gambit.chess.game.san
+import com.gambit.chess.game.typeOf
+import com.gambit.chess.ui.AvatarView
+import com.gambit.chess.ui.BoardThemes
+import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.CapturedRow
+import com.gambit.chess.ui.IconButton
+import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.PieceArt
+import com.gambit.chess.ui.dpi
+import com.gambit.chess.ui.label
+import com.gambit.chess.ui.pill
+import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.rounded
+import com.gambit.chess.ui.screenRoot
+import com.gambit.chess.ui.title
+import java.util.Locale
+
+private enum class Mode { TWO_PLAYERS, VS_AI }
+
+/**
+ * The game screen: board, clocks, move strip, engine and the result card. Started by the
+ * setup screen — or by the library, to resume a game that was left unfinished.
+ */
+class GameActivity : Activity() {
+
+    private val game = GameState()
+    private val sanHistory = ArrayList<String>()
+    private val moveHistory = ArrayList<Int>()
+    private val keyHistory = ArrayList<Long>()
+
+    private var mode = Mode.VS_AI
+    private var humanColor = WHITE
+    private var difficulty = Difficulty.MEDIUM
+    private var control: TimeControl = TimeControl.CASUAL
+
+    private var thinking = false
+    private var gameOver = false
+    private var generation = 0
+    private var flipped = false
+    private var resultTag = "*"
+    private var resultTitle = ""
+    private var resultDetail = ""
+    private var gameId = 0L
+
+    private var clock: GameClock? = null
+    private var topColor = BLACK
+    private var bottomColor = WHITE
+
+    private lateinit var store: GameStore
+
+    private lateinit var board: BoardView
+    private lateinit var statusText: TextView
+    private lateinit var modeChip: TextView
+    private lateinit var moveScroll: HorizontalScrollView
+    private lateinit var moveText: TextView
+
+    private lateinit var topAvatar: AvatarView
+    private lateinit var topName: TextView
+    private lateinit var topSub: TextView
+    private lateinit var topCaptured: CapturedRow
+    private lateinit var topClock: TextView
+
+    private lateinit var bottomAvatar: AvatarView
+    private lateinit var bottomName: TextView
+    private lateinit var bottomSub: TextView
+    private lateinit var bottomCaptured: CapturedRow
+    private lateinit var bottomClock: TextView
+
+    private lateinit var undoButton: IconButton
+    private lateinit var hintButton: IconButton
+
+    private lateinit var overlay: View
+    private lateinit var overlayTitle: TextView
+    private lateinit var overlayDetail: TextView
+    private lateinit var overlayNote: TextView
+    private lateinit var overlayReview: TextView
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            clock?.tick(now)
+            paintClocks()
+            val flagged = clock?.flagged() ?: -1
+            if (flagged >= 0 && !gameOver) {
+                val winner = if (flagged == WHITE) "Black" else "White"
+                finishGame("Time out", "$winner wins on time")
+            }
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prepareWindow()
+        store = GameStore(this)
+        PieceArt.style = store.pieceStyle
+
+        setContentView(buildUi())
+
+        val resumeId = intent.getLongExtra(EXTRA_RESUME_ID, 0L)
+        if (resumeId != 0L) {
+            val archived = store.find(resumeId)
+            if (archived != null) {
+                restore(archived)
+                refreshUi()
+                maybeStartEngine()
+                return
+            }
+        }
+
+        mode = if (intent.getBooleanExtra(EXTRA_VS_AI, true)) Mode.VS_AI else Mode.TWO_PLAYERS
+        difficulty = try {
+            Difficulty.valueOf(intent.getStringExtra(EXTRA_DIFFICULTY) ?: Difficulty.MEDIUM.name)
+        } catch (t: Throwable) {
+            Difficulty.MEDIUM
+        }
+        humanColor = intent.getIntExtra(EXTRA_COLOR, WHITE)
+        control = TimeControl.byKey(intent.getStringExtra(EXTRA_TIME))
+        startNewGame()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        board.theme = BoardThemes.byIndex(store.boardTheme)
+        PieceArt.style = store.pieceStyle
+        board.invalidate()
+        if (!thinking && !gameOver) clock?.resume(SystemClock.uptimeMillis())
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+        refreshUi()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+        clock?.pause(SystemClock.uptimeMillis())
+        if (!gameOver) persist(false)
+    }
+
+    override fun onDestroy() {
+        generation++
+        handler.removeCallbacks(ticker)
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    private fun buildUi(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(10f))
+        }
+
+        column.addView(buildHeader())
+        column.addView(buildPlayerCard(true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
+        column.addView(buildStatusLine(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(22f)))
+
+        board = BoardView(this)
+        board.onMove = { move -> onBoardMove(move) }
+        board.theme = BoardThemes.byIndex(store.boardTheme)
+        column.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        column.addView(buildPlayerCard(false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
+        column.addView(buildActionBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(54f)))
+        column.addView(buildMoveStrip(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(30f)))
+
+        val root = FrameLayout(this)
+        root.addView(
+            screenRoot(column),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        overlay = buildOverlay()
+        root.addView(
+            overlay,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        return root
+    }
+
+    private fun buildHeader(): View {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dpi(8f))
+        }
+
+        val back = IconButton(this, R.drawable.ic_back, Palette.text)
+        back.contentDescription = "Back to home"
+        back.setOnClickListener { finish() }
+        header.addView(back, LinearLayout.LayoutParams(dpi(36f), dpi(36f)))
+
+        val titles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(10f), 0, 0, 0)
+        }
+        modeChip = label("", 8.5f, Palette.accent, "sans-serif-medium", 0.22f)
+        titles.addView(modeChip)
+        titles.addView(title("GAMBIT", 16f, Palette.text, 0.22f))
+        header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val newButton = IconButton(this, R.drawable.ic_new, Palette.text)
+        newButton.contentDescription = "New game"
+        newButton.setOnClickListener {
+            startActivity(Intent(this, SetupActivity::class.java))
+            finish()
+        }
+        header.addView(newButton, LinearLayout.LayoutParams(dpi(36f), dpi(36f)))
+
+        return header
+    }
+
+    private fun buildPlayerCard(opponent: Boolean): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Palette.card, 16f, Color.argb(18, 255, 255, 255), 1f)
+            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+        }
+
+        val avatar = AvatarView(this)
+        row.addView(avatar, LinearLayout.LayoutParams(dpi(34f), dpi(34f)))
+
+        val names = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(10f), 0, dpi(4f), 0)
+        }
+        val name = this.label("", 13f, Palette.text, "sans-serif-medium", 0.02f)
+        val sub = this.label("", 9.5f, Palette.textDim, "sans-serif", 0.04f)
+        names.addView(name)
+        names.addView(sub)
+        row.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val captured = CapturedRow(this)
+        row.addView(captured, LinearLayout.LayoutParams(0, dpi(20f), 0.85f))
+
+        val clockView = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create("monospace", Typeface.BOLD)
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(Palette.textDim)
+            includeFontPadding = false
+        }
+        row.addView(clockView, LinearLayout.LayoutParams(dpi(50f), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        if (opponent) {
+            topAvatar = avatar
+            topName = name
+            topSub = sub
+            topCaptured = captured
+            topClock = clockView
+            avatar.ringColor = Palette.coral
+        } else {
+            bottomAvatar = avatar
+            bottomName = name
+            bottomSub = sub
+            bottomCaptured = captured
+            bottomClock = clockView
+            avatar.ringColor = Palette.mint
+        }
+
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dpi(3f), 0, dpi(3f))
+        }
+        wrap.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return wrap
+    }
+
+    private fun buildStatusLine(): View {
+        statusText = label("", 10.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
+            gravity = Gravity.CENTER
+        }
+        return statusText
+    }
+
+    private fun buildActionBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(4f), 0, dpi(4f))
+        }
+
+        undoButton = IconButton(this, R.drawable.ic_undo, Palette.text)
+        undoButton.contentDescription = "Undo move"
+        undoButton.setOnClickListener { undoMove() }
+        hintButton = IconButton(this, R.drawable.ic_hint, Palette.text)
+        hintButton.contentDescription = "Hint"
+        hintButton.setOnClickListener { showHint() }
+        val flipButton = IconButton(this, R.drawable.ic_flip, Palette.text)
+        flipButton.contentDescription = "Flip board"
+        flipButton.setOnClickListener {
+            flipped = !flipped
+            board.flipped = flipped
+            refreshUi()
+        }
+        val resignButton = IconButton(this, R.drawable.ic_flag, Palette.text)
+        resignButton.contentDescription = "Resign"
+        resignButton.setOnClickListener { resign() }
+
+        val buttons = listOf(undoButton, hintButton, flipButton, resignButton)
+        for (b in buttons) {
+            val lp = LinearLayout.LayoutParams(0, dpi(44f), 1f)
+            lp.rightMargin = dpi(8f)
+            lp.leftMargin = dpi(2f)
+            bar.addView(b, lp)
+        }
+        return bar
+    }
+
+    private fun buildMoveStrip(): View {
+        moveScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dpi(4f), 0, 0)
+            background = rounded(Palette.card, 10f)
+        }
+        moveText = label("", 10.5f, Palette.textDim, "monospace", 0.02f).apply {
+            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+            maxLines = 1
+        }
+        moveScroll.addView(
+            moveText,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        return moveScroll
+    }
+
+    private fun buildOverlay(): View {
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(215, 5, 8, 12))
+            visibility = View.GONE
+            isClickable = true
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dpi(22f), dpi(24f), dpi(22f), dpi(20f))
+            background = rounded(Palette.card, 26f, Color.argb(40, 242, 178, 74), 1f)
+        }
+
+        overlayTitle = title("", 26f, Palette.text, 0.14f).apply { gravity = Gravity.CENTER }
+        overlayDetail = label("", 12f, Palette.accent, "sans-serif-medium", 0.10f).apply { gravity = Gravity.CENTER }
+        overlayNote = label("", 10.5f, Palette.textDim, "sans-serif", 0.02f).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(10f), 0, dpi(18f))
+        }
+
+        card.addView(overlayTitle)
+        card.addView(overlayDetail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26f)))
+        card.addView(overlayNote)
+
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        overlayReview = pill("Review", false)
+        overlayReview.setOnClickListener { openReview() }
+        val newGame = pill("New game", false)
+        newGame.setOnClickListener {
+            startActivity(Intent(this, SetupActivity::class.java))
+            finish()
+        }
+        val rematch = pill("Rematch", true)
+        rematch.setOnClickListener {
+            overlay.visibility = View.GONE
+            startNewGame()
+        }
+        buttons.addView(overlayReview, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
+        buttons.addView(newGame, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
+        buttons.addView(rematch, LinearLayout.LayoutParams(0, dpi(46f), 1.1f))
+        card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val holder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dpi(26f), 0, dpi(26f), 0)
+        }
+        holder.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        frame.addView(holder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return frame
+    }
+
+    // ---------------------------------------------------------------- game flow
+
+    private fun startNewGame() {
+        generation++
+        game.setupStart()
+        sanHistory.clear()
+        moveHistory.clear()
+        keyHistory.clear()
+        keyHistory.add(game.positionKey())
+        thinking = false
+        gameOver = false
+        resultTag = "*"
+        resultTitle = ""
+        resultDetail = ""
+        gameId = System.currentTimeMillis()
+        flipped = mode == Mode.VS_AI && humanColor == BLACK
+        board.flipped = flipped
+        board.cancelAnimation()
+        board.clearHint()
+        board.clearLastMove()
+        board.interactive = true
+        overlay.visibility = View.GONE
+
+        clock = if (control.timed) GameClock(control, game.side).also { it.start(SystemClock.uptimeMillis()) } else null
+
+        refreshUi()
+        maybeStartEngine()
+    }
+
+    private fun onBoardMove(move: Int) {
+        if (thinking || gameOver) return
+        if (mode == Mode.VS_AI && game.side != humanColor) return
+        if (!game.isLegal(move)) return
+        applyMove(move)
+    }
+
+    private fun applyMove(move: Int) {
+        val notation = san(game, move)
+        board.clearHint()
+
+        val capture = game.board[Mv.to(move)] != EMPTY || Mv.flag(move) == Mv.EN_PASSANT
+        board.performHapticFeedback(
+            if (capture) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
+        )
+
+        val mover = game.side
+        game.makeMove(move)
+        moveHistory.add(move)
+        sanHistory.add(notation)
+        keyHistory.add(game.positionKey())
+
+        clock?.press(mover, game.side, SystemClock.uptimeMillis())
+
+        board.setLastMove(Mv.from(move), Mv.to(move))
+        board.animateMove(Mv.from(move), Mv.to(move))
+        board.flipped = flipped
+
+        if (!checkEnd()) {
+            maybeStartEngine()
+        }
+        refreshUi()
+    }
+
+    private fun maybeStartEngine() {
+        if (gameOver) return
+        if (mode != Mode.VS_AI) return
+        if (game.side == humanColor) return
+        if (!game.hasLegalMove()) return
+
+        thinking = true
+        clock?.pause(SystemClock.uptimeMillis())
+        refreshUi()
+
+        val snapshot = game.clone()
+        val level = difficulty
+        val myGeneration = generation
+        Thread {
+            val move = try {
+                Engine(level).findBestMove(snapshot)
+            } catch (t: Throwable) {
+                0
+            }
+            runOnUiThread {
+                if (myGeneration != generation) return@runOnUiThread
+                thinking = false
+                if (move != 0 && game.isLegal(move)) {
+                    applyMove(move)
+                } else {
+                    checkEnd()
+                    refreshUi()
+                }
+            }
+        }.start()
+    }
+
+    private fun checkEnd(): Boolean {
+        if (!game.hasLegalMove()) {
+            if (game.inCheck(game.side)) {
+                val winner = if (game.side == WHITE) "Black" else "White"
+                finishGame("Checkmate", "$winner wins")
+            } else {
+                finishGame("Stalemate", "Draw · no legal moves")
+            }
+            return true
+        }
+        if (game.halfmove >= 100) {
+            finishGame("Draw", "Fifty-move rule")
+            return true
+        }
+        if (game.insufficientMaterial()) {
+            finishGame("Draw", "Insufficient material")
+            return true
+        }
+        val key = game.positionKey()
+        var count = 0
+        for (k in keyHistory) if (k == key) count++
+        if (count >= 3) {
+            finishGame("Draw", "Threefold repetition")
+            return true
+        }
+        return false
+    }
+
+    private fun finishGame(title: String, detail: String) {
+        if (gameOver) return
+        gameOver = true
+        thinking = false
+        board.interactive = false
+        resultTitle = title
+        resultDetail = detail
+        resultTag = when {
+            title == "Draw" || title == "Stalemate" -> "1/2-1/2"
+            detail.startsWith("White") -> "1-0"
+            detail.startsWith("Black") -> "0-1"
+            else -> "*"
+        }
+        clock?.pause(SystemClock.uptimeMillis())
+        overlayTitle.text = title
+        overlayDetail.text = detail.uppercase()
+        overlayNote.text = noteFor(title, detail)
+        overlayReview.visibility = if (moveHistory.isEmpty()) View.GONE else View.VISIBLE
+        overlay.visibility = View.VISIBLE
+
+        store.recordFinished(resultTag, humanColor, mode == Mode.VS_AI)
+        persist(true)
+        paintClocks()
+    }
+
+    private fun noteFor(title: String, detail: String): String {
+        val moves = sanHistory.size
+        val plural = if (moves == 1) "move" else "moves"
+        return when {
+            title == "Checkmate" -> "$moves $plural played · ${difficulty.title} engine"
+            title == "Draw" || title == "Stalemate" -> "$moves $plural played · $detail"
+            else -> "$moves $plural played"
+        }
+    }
+
+    private fun resign() {
+        if (gameOver) return
+        generation++
+        thinking = false
+        val loser = when {
+            mode == Mode.VS_AI -> humanColor
+            else -> game.side
+        }
+        val winner = if (loser == WHITE) "Black" else "White"
+        finishGame("Resigned", "$winner wins")
+        refreshUi()
+    }
+
+    private fun undoMove() {
+        if (thinking || moveHistory.isEmpty() || gameOver) return
+        generation++
+        overlay.visibility = View.GONE
+        board.cancelAnimation()
+        board.clearHint()
+
+        game.unmakeMove()
+        moveHistory.removeAt(moveHistory.size - 1)
+        sanHistory.removeAt(sanHistory.size - 1)
+        if (keyHistory.size > 1) keyHistory.removeAt(keyHistory.size - 1)
+
+        if (mode == Mode.VS_AI && game.side != humanColor && moveHistory.isNotEmpty()) {
+            game.unmakeMove()
+            moveHistory.removeAt(moveHistory.size - 1)
+            sanHistory.removeAt(sanHistory.size - 1)
+            if (keyHistory.size > 1) keyHistory.removeAt(keyHistory.size - 1)
+        }
+
+        if (moveHistory.isEmpty()) {
+            board.clearLastMove()
+        } else {
+            val last = moveHistory[moveHistory.size - 1]
+            board.setLastMove(Mv.from(last), Mv.to(last))
+        }
+        clock?.resume(SystemClock.uptimeMillis())
+        refreshUi()
+    }
+
+    private fun showHint() {
+        if (thinking || gameOver) return
+        val snapshot = game.clone()
+        val myGeneration = generation
+        thinking = true
+        refreshUi()
+        Thread {
+            val move = try {
+                Engine(Difficulty.MEDIUM).findBestMove(snapshot)
+            } catch (t: Throwable) {
+                0
+            }
+            runOnUiThread {
+                if (myGeneration != generation) return@runOnUiThread
+                thinking = false
+                if (move != 0) board.showHint(move)
+                refreshUi()
+            }
+        }.start()
+    }
+
+    // ---------------------------------------------------------------- rendering
+
+    private fun isHumanTurn(): Boolean = mode == Mode.TWO_PLAYERS || game.side == humanColor
+
+    private fun refreshUi() {
+        board.state = game
+        board.flipped = flipped
+        board.interactive = !thinking && !gameOver && isHumanTurn()
+
+        modeChip.text = headerLine()
+
+        topColor = if (mode == Mode.VS_AI) (humanColor xor 8) and 8 else BLACK
+        bottomColor = if (mode == Mode.VS_AI) humanColor else WHITE
+
+        bindCard(true, topColor)
+        bindCard(false, bottomColor)
+
+        statusText.text = when {
+            gameOver -> ""
+            thinking -> "ENGINE THINKING"
+            game.inCheck(game.side) -> "CHECK · ${sideName(game.side).uppercase()} TO MOVE"
+            else -> "${sideName(game.side).uppercase()} TO MOVE"
+        }
+        statusText.setTextColor(if (!gameOver && game.inCheck(game.side)) Palette.coral else Palette.textDim)
+
+        undoButton.isEnabled = moveHistory.isNotEmpty() && !thinking && !gameOver
+        hintButton.isEnabled = !thinking && !gameOver && isHumanTurn()
+
+        moveText.text = movesText()
+        moveScroll.post { moveScroll.fullScroll(View.FOCUS_RIGHT) }
+        paintClocks()
+    }
+
+    private fun headerLine(): String {
+        val clockPart = if (control.timed) " · ${control.blurb}" else ""
+        return if (mode == Mode.VS_AI) {
+            "AI · ${difficulty.title.uppercase()}$clockPart"
+        } else {
+            "TWO PLAYERS$clockPart"
+        }
+    }
+
+    private fun bindCard(opponent: Boolean, color: Int) {
+        val avatar = if (opponent) topAvatar else bottomAvatar
+        val name = if (opponent) topName else bottomName
+        val sub = if (opponent) topSub else bottomSub
+        val captured = if (opponent) topCaptured else bottomCaptured
+
+        val isAi = mode == Mode.VS_AI && color != humanColor
+        val displayName = if (isAi) aiName() else if (mode == Mode.VS_AI) "You" else sideName(color)
+        name.text = displayName
+        avatar.initial = displayName.take(1).uppercase()
+        avatar.ringColor = if (isAi) Palette.coral else Palette.mint
+
+        sub.text = when {
+            isAi -> "${difficulty.title} engine"
+            mode == Mode.VS_AI -> "Playing ${sideName(color)}"
+            else -> "${sideName(color)} · local"
+        }
+
+        val mine = capturedPieces(color)
+        captured.pieces = mine
+        captured.advantage = advantageFor(color)
+        captured.invalidate()
+    }
+
+    private fun paintClocks() {
+        if (!::topClock.isInitialized) return
+        val c = clock
+        if (c == null || !c.timed) {
+            topClock.text = ""
+            bottomClock.text = ""
+            return
+        }
+        paintClock(topClock, c, topColor)
+        paintClock(bottomClock, c, bottomColor)
+    }
+
+    private fun paintClock(view: TextView, c: GameClock, color: Int) {
+        val ms = c.remaining(color)
+        view.text = formatClock(ms)
+        val active = !gameOver && c.active == color
+        view.setTextColor(
+            when {
+                gameOver -> Palette.textDim
+                ms < 10_000 -> Palette.coral
+                active -> Palette.text
+                else -> Palette.textDim
+            }
+        )
+        view.alpha = if (active || gameOver) 1f else 0.7f
+    }
+
+    private fun formatClock(ms: Long): String {
+        val value = ms.coerceAtLeast(0L)
+        if (value < 20_000) {
+            val tenths = value / 100
+            return String.format(Locale.US, "0:%02d.%d", tenths / 10, tenths % 10)
+        }
+        val total = (value + 999) / 1000
+        return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
+    }
+
+    private fun sideName(color: Int) = if (color == WHITE) "White" else "Black"
+
+    private fun aiName(): String = when (difficulty) {
+        Difficulty.EASY -> "Pip"
+        Difficulty.MEDIUM -> "Vera"
+        Difficulty.HARD -> "Kane"
+    }
+
+    private fun capturedPieces(byColor: Int): List<Int> {
+        val enemy = (byColor xor 8) and 8
+        val counts = IntArray(7)
+        for (i in 0..63) {
+            val p = game.board[i]
+            if (p == EMPTY || colorOf(p) != enemy) continue
+            counts[typeOf(p)]++
+        }
+        val out = ArrayList<Int>()
+        val order = intArrayOf(QUEEN, ROOK, BISHOP, KNIGHT, PAWN)
+        for (t in order) {
+            var missing = START_COUNTS[t] - counts[t]
+            while (missing > 0) {
+                out.add(t or enemy)
+                missing--
+            }
+        }
+        return out
+    }
+
+    private fun advantageFor(color: Int): Int {
+        val mine = valueOf(capturedPieces(color))
+        val theirs = valueOf(capturedPieces((color xor 8) and 8))
+        val diff = mine - theirs
+        return if (diff > 0) diff / 100 else 0
+    }
+
+    private fun valueOf(pieces: List<Int>): Int {
+        var s = 0
+        for (p in pieces) s += TYPE_VALUES[typeOf(p)]
+        return s
+    }
+
+    private fun movesText(): String {
+        if (sanHistory.isEmpty()) return "No moves yet — white opens"
+        val sb = StringBuilder()
+        var i = 0
+        var number = 1
+        while (i < sanHistory.size) {
+            sb.append(number).append(".  ").append(sanHistory[i])
+            i++
+            if (i < sanHistory.size) {
+                sb.append("   ").append(sanHistory[i])
+                i++
+            }
+            sb.append("      ")
+            number++
+        }
+        return sb.toString()
+    }
+
+    // ---------------------------------------------------------------- storage
+
+    private fun pgnText(): String {
+        val white = if (mode == Mode.VS_AI) (if (humanColor == WHITE) "Player" else aiName()) else "White"
+        val black = if (mode == Mode.VS_AI) (if (humanColor == BLACK) "Player" else aiName()) else "Black"
+        val sb = StringBuilder()
+        sb.append("[Event \"Casual game\"]\n")
+        sb.append("[Site \"Gambit\"]\n")
+        sb.append("[Date \"").append(dateTag()).append("\"]\n")
+        sb.append("[White \"").append(white).append("\"]\n")
+        sb.append("[Black \"").append(black).append("\"]\n")
+        sb.append("[Result \"").append(resultTag).append("\"]\n")
+        if (control.timed) sb.append("[TimeControl \"").append(control.baseSeconds).append('+').append(control.incrementSeconds).append("\"]\n")
+        sb.append("\n")
+
+        var i = 0
+        var number = 1
+        while (i < sanHistory.size) {
+            sb.append(number).append(". ").append(sanHistory[i])
+            i++
+            if (i < sanHistory.size) {
+                sb.append(' ').append(sanHistory[i])
+                i++
+            }
+            sb.append(' ')
+            number++
+        }
+        sb.append(resultTag)
+        return sb.toString()
+    }
+
+    private fun dateTag(): String {
+        val c = java.util.Calendar.getInstance()
+        return String.format(
+            Locale.US,
+            "%04d.%02d.%02d",
+            c.get(java.util.Calendar.YEAR),
+            c.get(java.util.Calendar.MONTH) + 1,
+            c.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    private fun persist(finished: Boolean) {
+        if (moveHistory.isEmpty()) return
+        val archived = ArchivedGame(
+            id = gameId,
+            moves = moveHistory.toIntArray(),
+            pgn = pgnText(),
+            result = if (finished) resultTag else "*",
+            title = if (finished) resultTitle else "In progress",
+            detail = if (finished) resultDetail else "${sideName(game.side)} to move",
+            mode = if (mode == Mode.VS_AI) "ai" else "local",
+            difficulty = difficulty.title,
+            humanColor = humanColor,
+            savedAt = System.currentTimeMillis(),
+            finished = finished,
+            timeControl = control.key
+        )
+        store.save(archived)
+    }
+
+    private fun restore(archived: ArchivedGame) {
+        mode = if (archived.mode == "ai") Mode.VS_AI else Mode.TWO_PLAYERS
+        difficulty = try {
+            Difficulty.valueOf(archived.difficulty.uppercase(Locale.US))
+        } catch (t: Throwable) {
+            Difficulty.MEDIUM
+        }
+        humanColor = archived.humanColor
+        control = TimeControl.byKey(archived.timeControl)
+        gameId = archived.id
+
+        generation++
+        game.setupStart()
+        sanHistory.clear()
+        moveHistory.clear()
+        keyHistory.clear()
+        keyHistory.add(game.positionKey())
+        for (m in archived.moves) {
+            if (!game.isLegal(m)) break
+            val notation = san(game, m)
+            game.makeMove(m)
+            moveHistory.add(m)
+            sanHistory.add(notation)
+            keyHistory.add(game.positionKey())
+        }
+
+        thinking = false
+        gameOver = false
+        resultTag = "*"
+        resultTitle = ""
+        resultDetail = ""
+        flipped = mode == Mode.VS_AI && humanColor == BLACK
+        board.flipped = flipped
+        board.cancelAnimation()
+        board.clearHint()
+        board.interactive = true
+        overlay.visibility = View.GONE
+
+        if (moveHistory.isNotEmpty()) {
+            val last = moveHistory[moveHistory.size - 1]
+            board.setLastMove(Mv.from(last), Mv.to(last))
+        }
+
+        clock = if (control.timed) GameClock(control, game.side).also { it.start(SystemClock.uptimeMillis()) } else null
+    }
+
+    private fun openReview() {
+        if (moveHistory.isEmpty()) return
+        val intent = Intent(this, ReviewActivity::class.java).apply {
+            putExtra(ReviewActivity.EXTRA_MOVES, moveHistory.toIntArray())
+        }
+        startActivity(intent)
+    }
+
+    companion object {
+        const val EXTRA_VS_AI = "vs_ai"
+        const val EXTRA_DIFFICULTY = "difficulty"
+        const val EXTRA_COLOR = "color"
+        const val EXTRA_TIME = "time"
+        const val EXTRA_RESUME_ID = "resume_id"
+
+        private const val TICK_MS = 100L
+        private val START_COUNTS = intArrayOf(0, 8, 2, 2, 2, 1, 1)
+    }
+}

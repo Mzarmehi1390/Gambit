@@ -1,0 +1,313 @@
+package com.gambit.chess
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.gambit.chess.game.Analysis
+import com.gambit.chess.game.GameReview
+import com.gambit.chess.game.GameState
+import com.gambit.chess.game.Mv
+import com.gambit.chess.game.ReviewedMove
+import com.gambit.chess.game.Verdict
+import com.gambit.chess.ui.BoardThemes
+import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.EvalBarView
+import com.gambit.chess.ui.IconButton
+import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.dpi
+import com.gambit.chess.ui.label
+import com.gambit.chess.ui.pill
+import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.rounded
+import com.gambit.chess.ui.screenRoot
+import com.gambit.chess.ui.title
+import com.gambit.chess.ui.topBar
+import java.util.Locale
+
+/**
+ * Game review: every position of a finished game, with the evaluation, the engine's best
+ * move and a verdict for the move that was played. Runs on a worker thread with a cancel
+ * button, so the screen never blocks while the positions are analysed.
+ */
+class ReviewActivity : Activity() {
+
+    private lateinit var board: BoardView
+    private lateinit var evalBar: EvalBarView
+    private lateinit var verdictText: TextView
+    private lateinit var detailText: TextView
+    private lateinit var accuracyText: TextView
+    private lateinit var plyText: TextView
+    private lateinit var chips: LinearLayout
+    private lateinit var chipScroll: HorizontalScrollView
+    private lateinit var progressBox: LinearLayout
+    private lateinit var progressText: TextView
+    private lateinit var contentBox: LinearLayout
+
+    private var moves: IntArray = intArrayOf()
+    private var review: GameReview? = null
+    private var states: List<GameState> = emptyList()
+    private var ply = 0
+    private var running = false
+    private var cancelled = false
+    private val chipViews = ArrayList<View>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prepareWindow()
+        moves = intent.getIntArrayExtra(EXTRA_MOVES) ?: intArrayOf()
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
+        }
+        column.addView(topBar("Review") { finish() })
+
+        progressBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(40f), 0, 0)
+        }
+        progressText = label("", 12f, Palette.textDim, "sans-serif", 0.02f).apply { gravity = Gravity.CENTER }
+        val cancel = pill("Cancel", false)
+        cancel.setOnClickListener {
+            cancelled = true
+            finish()
+        }
+        progressBox.addView(title("ANALYSING", 16f, Palette.text, 0.20f))
+        progressBox.addView(progressText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            it.topMargin = dpi(10f)
+            it.bottomMargin = dpi(18f)
+        })
+        progressBox.addView(cancel, LinearLayout.LayoutParams(dpi(140f), dpi(44f)))
+        column.addView(progressBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        contentBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        column.addView(contentBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        evalBar = EvalBarView(this)
+        contentBox.addView(evalBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(30f)))
+
+        accuracyText = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.16f).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(6f), 0, dpi(4f))
+        }
+        contentBox.addView(accuracyText)
+
+        board = BoardView(this)
+        board.theme = BoardThemes.byIndex(0)
+        board.interactive = false
+        contentBox.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
+            background = rounded(Palette.card, 18f, Color.argb(22, 255, 255, 255), 1f)
+        }
+        verdictText = label("", 13f, Palette.text, "sans-serif-medium", 0.02f)
+        detailText = label("", 10f, Palette.textDim, "sans-serif", 0.01f)
+        info.addView(verdictText)
+        info.addView(detailText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            it.topMargin = dpi(4f)
+        })
+        contentBox.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            it.topMargin = dpi(8f)
+        })
+
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(8f), 0, dpi(4f))
+        }
+        val prev = IconButton(this, R.drawable.ic_prev, Palette.text)
+        prev.contentDescription = "Previous move"
+        prev.setOnClickListener { showPly(ply - 1) }
+        val next = IconButton(this, R.drawable.ic_next, Palette.text)
+        next.contentDescription = "Next move"
+        next.setOnClickListener { showPly(ply + 1) }
+        plyText = label("", 10f, Palette.textDim, "monospace", 0.06f).apply { gravity = Gravity.CENTER }
+        nav.addView(prev, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+        nav.addView(plyText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(next, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+        contentBox.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        chipScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            background = rounded(Palette.card, 12f)
+        }
+        chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chipScroll.addView(
+            chips,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        contentBox.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(62f)))
+
+        setContentView(screenRoot(column))
+        startReview()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        board.theme = BoardThemes.byIndex(com.gambit.chess.data.GameStore(this).boardTheme)
+        board.invalidate()
+    }
+
+    override fun onDestroy() {
+        cancelled = true
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- review
+
+    private fun startReview() {
+        if (moves.isEmpty()) {
+            progressText.text = "This game has no moves to review."
+            return
+        }
+        running = true
+        cancelled = false
+        progressText.text = "Analysing move 0 of ${moves.size}"
+
+        val list = moves.toList()
+        Thread {
+            val result = Analysis.review(
+                moves = list,
+                progress = { done ->
+                    runOnUiThread {
+                        if (running) progressText.text = "Analysing move $done of ${moves.size}"
+                    }
+                },
+                cancelled = { cancelled }
+            )
+            runOnUiThread {
+                if (cancelled || isFinishing) return@runOnUiThread
+                running = false
+                if (result == null) {
+                    progressText.text = "Review cancelled."
+                    return@runOnUiThread
+                }
+                show(result)
+            }
+        }.start()
+    }
+
+    private fun show(result: GameReview) {
+        review = result
+        states = buildStates()
+
+        progressBox.visibility = View.GONE
+        contentBox.visibility = View.VISIBLE
+
+        accuracyText.text = "WHITE ${result.accuracy(true)}%   ·   BLACK ${result.accuracy(false)}%"
+        chips.removeAllViews()
+        chipViews.clear()
+        for (m in result.moves) {
+            val chip = moveChip(m)
+            chips.addView(chip)
+            chipViews.add(chip)
+        }
+        showPly(result.moves.size - 1)
+    }
+
+    private fun buildStates(): List<GameState> {
+        val list = ArrayList<GameState>(moves.size + 1)
+        val state = GameState()
+        list.add(state.clone())
+        for (m in moves) {
+            if (!state.isLegal(m)) break
+            state.makeMove(m)
+            list.add(state.clone())
+        }
+        return list
+    }
+
+    private fun moveChip(m: ReviewedMove): View {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+            isClickable = true
+            setOnClickListener { showPly(m.ply) }
+        }
+        c.addView(label(if (m.isWhiteMove) "${m.moveNumber}." else "…", 8.5f, Palette.textDim, "sans-serif-medium", 0.04f))
+        c.addView(title(m.san, 13f, Palette.text, 0.01f))
+        c.addView(
+            View(this).apply { background = rounded(verdictColor(m.verdict), 4f) },
+            LinearLayout.LayoutParams(dpi(22f), dpi(3f)).also { it.topMargin = dpi(4f) }
+        )
+        return c
+    }
+
+    private fun showPly(index: Int) {
+        val r = review ?: return
+        if (r.moves.isEmpty()) return
+        val target = index.coerceIn(0, r.moves.size - 1)
+        ply = target
+        val m = r.moves[target]
+        val state = states.getOrNull(target + 1) ?: states.lastOrNull() ?: return
+
+        board.state = state
+        val last = moves.getOrNull(target) ?: 0
+        if (last != 0) board.setLastMove(Mv.from(last), Mv.to(last))
+        board.invalidate()
+
+        evalBar.percent = Analysis.winPercent(m.evalAfter)
+        evalBar.caption = formatEval(m.evalAfter)
+
+        verdictText.text = "${moveLabel(m)}  ·  ${m.verdict.label}"
+        verdictText.setTextColor(verdictColor(m.verdict))
+        detailText.text = if (m.verdict == Verdict.BEST) {
+            "The engine's choice. Evaluation ${formatEval(m.evalBefore)} → ${formatEval(m.evalAfter)}"
+        } else {
+            "Best was ${m.bestSan}. Evaluation ${formatEval(m.evalBefore)} → ${formatEval(m.evalAfter)}"
+        }
+
+        plyText.text = "${target + 1} / ${r.moves.size}"
+        for (i in chipViews.indices) {
+            val selected = i == target
+            chipViews[i].background = rounded(
+                if (selected) Palette.cardHi else 0,
+                12f,
+                if (selected) Palette.accent else 0,
+                1f
+            )
+        }
+        chipScroll.post {
+            val view = chipViews.getOrNull(target) ?: return@post
+            chipScroll.smoothScrollTo((view.left - chipScroll.width / 2 + view.width / 2).coerceAtLeast(0), 0)
+        }
+    }
+
+    private fun moveLabel(m: ReviewedMove): String =
+        if (m.isWhiteMove) "${m.moveNumber}. ${m.san}" else "… ${m.san}"
+
+    private fun verdictColor(v: Verdict): Int = when (v) {
+        Verdict.BEST -> Palette.mint
+        Verdict.GOOD -> Color.parseColor("#9FB3C8")
+        Verdict.INACCURACY -> Palette.accent
+        Verdict.MISTAKE -> Color.parseColor("#E8913A")
+        Verdict.BLUNDER -> Palette.coral
+    }
+
+    private fun formatEval(cp: Int): String {
+        if (cp >= 50_000) return "#"
+        if (cp <= -50_000) return "#"
+        return String.format(Locale.US, "%+.1f", cp / 100.0)
+    }
+
+    companion object {
+        const val EXTRA_MOVES = "moves"
+
+        fun intent(context: android.content.Context, moves: IntArray): Intent =
+            Intent(context, ReviewActivity::class.java).putExtra(EXTRA_MOVES, moves)
+    }
+}

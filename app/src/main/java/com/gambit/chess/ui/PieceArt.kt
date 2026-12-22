@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RectF
 import com.gambit.chess.R
@@ -46,7 +48,17 @@ object PieceArt {
 
     private val bitmaps = HashMap<Int, Bitmap>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst = RectF()
+
+    /** The current piece rendering: [PieceStyles.CLASSIC] or [PieceStyles.SOFT]. */
+    var style: Int = PieceStyles.CLASSIC
+        set(value) {
+            if (field == value) return
+            field = value
+            bitmaps.clear()
+            tintPaint.colorFilter = filterFor(value)
+        }
 
     fun attach(context: Context) {
         if (resources == null) resources = context.applicationContext.resources
@@ -73,6 +85,22 @@ object PieceArt {
         for (p in types) bitmapFor(p)
     }
 
+    private fun filterFor(style: Int): ColorFilter? {
+        if (style != PieceStyles.SOFT) return null
+        // Lifts the blacks to a soft slate and keeps the whites at ivory level: the
+        // same shapes, at a lower contrast, for people who want a lighter board.
+        val lift = 58f
+        val scale = (255f - lift) / 255f
+        return ColorMatrixColorFilter(
+            floatArrayOf(
+                scale, 0f, 0f, 0f, lift,
+                0f, scale, 0f, 0f, lift,
+                0f, 0f, scale, 0f, lift,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    }
+
     private fun bitmapFor(piece: Int): Bitmap? {
         bitmaps[piece]?.let { return it }
         val res = resources ?: return null
@@ -84,10 +112,21 @@ object PieceArt {
         } catch (t: Throwable) {
             null
         } ?: return null
-        val bitmap = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+
+        val raw = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(raw)
         drawable.setBounds(0, 0, CANON, CANON)
         drawable.draw(canvas)
+
+        val bitmap = if (tintPaint.colorFilter == null) {
+            raw
+        } else {
+            val filtered = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
+            Canvas(filtered).drawBitmap(raw, 0f, 0f, tintPaint)
+            raw.recycle()
+            filtered
+        }
+
         bitmaps[piece] = bitmap
         return bitmap
     }

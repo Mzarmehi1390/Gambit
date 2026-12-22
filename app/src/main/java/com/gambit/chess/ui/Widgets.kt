@@ -5,8 +5,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -130,32 +132,14 @@ class CapturedRow @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
 class IconButton(
     context: Context,
-    private val kind: Int,
+    private val iconRes: Int,
     private val tint: Int = Palette.text,
     private val filled: Boolean = false
 ) : View(context) {
 
-    companion object {
-        const val NEW = 0
-        const val UNDO = 1
-        const val HINT = 2
-        const val FLIP = 3
-        const val FLAG = 4
-        const val SETTINGS = 5
-
-        private fun iconRes(kind: Int): Int = when (kind) {
-            UNDO -> R.drawable.ic_undo
-            HINT -> R.drawable.ic_hint
-            FLIP -> R.drawable.ic_flip
-            FLAG -> R.drawable.ic_flag
-            SETTINGS -> R.drawable.ic_settings
-            else -> R.drawable.ic_new
-        }
-    }
-
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val icon: Drawable? = run {
-        val d = context.getDrawable(iconRes(kind))?.mutate()
+        val d = context.getDrawable(iconRes)?.mutate()
         d?.setTint(tint)
         d
     }
@@ -210,4 +194,53 @@ fun materialAdvantageFrom(pieces: List<Int>): Int {
     var s = 0
     for (p in pieces) if (p != EMPTY) s += TYPE_VALUES[p and 7]
     return s
+}
+
+/** The evaluation bar of the game review: white on the left, black on the right. */
+class EvalBarView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+
+    var percent: Int = 50
+        set(value) {
+            field = value.coerceIn(0, 100)
+            invalidate()
+        }
+
+    var caption: String = "0.0"
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    private val rect = RectF()
+    private val clip = android.graphics.Path()
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val r = h / 2f
+        rect.set(0f, 0f, w, h)
+        clip.reset()
+        clip.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
+
+        paint.color = Palette.cardHi
+        canvas.drawRoundRect(rect, r, r, paint)
+
+        val split = w * percent / 100f
+        canvas.save()
+        canvas.clipPath(clip)
+        paint.color = Palette.text
+        canvas.drawRect(0f, 0f, split, h, paint)
+        canvas.restore()
+
+        textPaint.textSize = h * 0.50f
+        textPaint.color = if (percent > 46) Palette.bg else Palette.text
+        val y = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(caption, w / 2f, y, textPaint)
+    }
 }

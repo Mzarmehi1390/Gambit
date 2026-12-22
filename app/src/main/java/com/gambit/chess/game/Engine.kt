@@ -8,26 +8,20 @@ enum class Difficulty(val title: String, val blurb: String, val depth: Int, val 
     HARD("Hard", "Deep search, sharp tactics", 7, 2600L, 0, 0f)
 }
 
+class ScoredMove(val move: Int, val score: Int)
+
 class Engine(private val difficulty: Difficulty, private val rng: Random = Random.Default) {
 
     private val st = GameState()
     private var deadline = 0L
     private var timeUp = false
     private var nodes = 0
+    private var lastScore = 0
     private val killers = Array(96) { IntArray(2) }
     private val history = IntArray(64 * 64)
 
     fun findBestMove(pos: GameState): Int {
-        st.copyFrom(pos)
-        nodes = 0
-        timeUp = false
-        deadline = System.currentTimeMillis() + difficulty.budgetMs
-        for (k in killers) {
-            k[0] = 0
-            k[1] = 0
-        }
-        history.fill(0)
-
+        prepare(pos, difficulty.budgetMs)
         val roots = st.legalMoves()
         if (roots.size == 0) return 0
         if (roots.size == 1) return roots.moves[0]
@@ -36,11 +30,72 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
             if (rng.nextFloat() < difficulty.blunder) return roots.moves[rng.nextInt(roots.size)]
             return easyMove(roots)
         }
+        return deepen(roots, difficulty.depth)
+    }
 
+    /**
+     * Deterministic shallow search used by the game review and the puzzle check.
+     * Same search as play, with no randomness and a caller-chosen depth and budget.
+     */
+    fun search(pos: GameState, depth: Int, budgetMs: Long): ScoredMove {
+        prepare(pos, budgetMs)
+        val roots = st.legalMoves()
+        if (roots.size == 0) return ScoredMove(0, 0)
+        if (roots.size == 1) {
+            st.makeMove(roots.moves[0])
+            val sc = -quiesce(-INF, INF, 1)
+            st.unmakeMove()
+            return ScoredMove(roots.moves[0], sc)
+        }
+        val move = deepen(roots, depth)
+        return ScoredMove(move, lastScore)
+    }
+
+    /**
+     * Scores every legal move at the same depth, so the review can compare the move
+     * that was played with the best one in the position on the same scale.
+     */
+    fun rootScores(pos: GameState, depth: Int, budgetMs: Long): List<ScoredMove> {
+        prepare(pos, budgetMs)
+        val roots = st.legalMoves()
+        val out = ArrayList<ScoredMove>(roots.size)
+        for (i in 0 until roots.size) {
+            val m = roots.moves[i]
+            if (!st.isLegal(m)) continue
+            st.makeMove(m)
+            val sc = -negamax(depth - 1, -INF, INF, 1)
+            st.unmakeMove()
+            if (timeUp) break
+            out.add(ScoredMove(m, sc))
+        }
+        return out
+    }
+
+    /** Static evaluation from White's point of view, in centipawns. */
+    fun staticEval(pos: GameState): Int {
+        st.copyFrom(pos)
+        val score = evaluate()
+        return if (st.side == WHITE) score else -score
+    }
+
+    private fun prepare(pos: GameState, budgetMs: Long) {
+        st.copyFrom(pos)
+        nodes = 0
+        timeUp = false
+        lastScore = 0
+        deadline = System.currentTimeMillis() + budgetMs
+        for (k in killers) {
+            k[0] = 0
+            k[1] = 0
+        }
+        history.fill(0)
+    }
+
+    private fun deepen(roots: MoveList, maxDepth: Int): Int {
         var best = roots.moves[0]
         var list = roots.toList()
 
-        for (depth in 1..difficulty.depth) {
+        for (depth in 1..maxDepth) {
             var alpha = -INF
             var iterBest = -INF
             var iterMove = best
@@ -59,6 +114,7 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
             }
             if (timeUp) break
             best = iterMove
+            lastScore = iterBest
             if (iterBest > MATE - 1000) break
         }
 

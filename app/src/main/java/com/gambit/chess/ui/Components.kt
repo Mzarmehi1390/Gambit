@@ -1,0 +1,153 @@
+package com.gambit.chess.ui
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** A filled or outlined pill button. */
+fun Context.pill(text: String, filled: Boolean, accent: Int = Palette.accent): TextView = TextView(this).apply {
+    this.text = text
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    letterSpacing = 0.08f
+    gravity = Gravity.CENTER
+    setTextColor(if (filled) Palette.bg else Palette.text)
+    background = rounded(if (filled) accent else Palette.cardHi, 14f, if (filled) 0 else Palette.line, 1f)
+    isClickable = true
+}
+
+/** A small, wide-tracked label that introduces a group of controls. */
+fun Context.sectionLabel(text: String): TextView = label(text, 9f, Palette.textDim, "sans-serif-medium", 0.24f).apply {
+    setPadding(0, dpi(14f), 0, dpi(8f))
+}
+
+/** A rounded card container. */
+fun Context.card(radius: Float = 22f, fill: Int = Palette.card): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    background = rounded(fill, radius, Color.argb(24, 255, 255, 255), 1f)
+    clipToOutline = true
+}
+
+/** An icon from the Lucide set, tinted and sized in dp. */
+fun Context.iconView(res: Int, tint: Int, sizeDp: Float): ImageView = ImageView(this).apply {
+    setImageResource(res)
+    setColorFilter(tint)
+    scaleType = ImageView.ScaleType.FIT_CENTER
+    layoutParams = LinearLayout.LayoutParams(dpi(sizeDp), dpi(sizeDp))
+}
+
+/** The standard top bar of every screen but the home: back button and a title. */
+fun Context.topBar(heading: String, tint: Int = Palette.text, onBack: () -> Unit): View {
+    val row = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, dpi(6f), 0, dpi(6f))
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+    val back = IconButton(this, com.gambit.chess.R.drawable.ic_back, tint)
+    back.contentDescription = "Back"
+    back.setOnClickListener { onBack() }
+    row.addView(back, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+    val headingView = title(heading.uppercase(), 13.5f, tint, 0.22f)
+    row.addView(headingView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dpi(12f) })
+    return row
+}
+
+/** Sets up the window colours and makes sure the piece art is ready. */
+fun Activity.prepareWindow() {
+    PieceArt.attach(this)
+    window.statusBarColor = Palette.bg
+    window.navigationBarColor = Palette.bg
+}
+
+/** Wraps a screen's content in the shared gradient backdrop. */
+fun Activity.screenRoot(content: View): View {
+    val root = FrameLayout(this)
+    root.addView(
+        BackdropView(this),
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    )
+    root.addView(
+        content,
+        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    )
+    return root
+}
+
+/** A row of selectable chips; exactly one is selected. */
+class ChipRow(
+    context: Context,
+    labels: List<String>,
+    private val onPick: (Int) -> Unit
+) : LinearLayout(context) {
+
+    private val views = ArrayList<TextView>()
+
+    var index = 0
+        set(value) {
+            field = value
+            paint()
+        }
+
+    init {
+        orientation = HORIZONTAL
+        for (i in labels.indices) {
+            val chip = TextView(context).apply {
+                text = labels[i]
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                letterSpacing = 0.04f
+                gravity = Gravity.CENTER
+                isClickable = true
+                setOnClickListener {
+                    index = i
+                    onPick(i)
+                }
+            }
+            val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            lp.rightMargin = context.dpi(7f)
+            addView(chip, lp)
+            views.add(chip)
+        }
+        paint()
+    }
+
+    private fun paint() {
+        for (i in views.indices) {
+            val selected = i == index
+            views[i].setTextColor(if (selected) Palette.bg else Palette.textDim)
+            views[i].background = rounded(
+                if (selected) Palette.accent else Palette.cardHi,
+                12f,
+                if (selected) 0 else Palette.line,
+                1f
+            )
+        }
+    }
+}
+
+/** Vertically scrolling column used by the secondary screens. */
+fun Context.scrollColumn(padH: Float = 16f): Pair<android.widget.ScrollView, LinearLayout> {
+    val scroll = android.widget.ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+    }
+    val column = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dpi(padH), 0, dpi(padH), dpi(28f))
+    }
+    scroll.addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    return scroll to column
+}

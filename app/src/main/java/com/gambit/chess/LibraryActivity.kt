@@ -1,0 +1,173 @@
+package com.gambit.chess
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.gambit.chess.data.ArchivedGame
+import com.gambit.chess.data.GameStore
+import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.dpi
+import com.gambit.chess.ui.label
+import com.gambit.chess.ui.pill
+import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.rounded
+import com.gambit.chess.ui.screenRoot
+import com.gambit.chess.ui.title
+import com.gambit.chess.ui.topBar
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** The local library: every game that was finished or left unfinished, newest first. */
+class LibraryActivity : Activity() {
+
+    private lateinit var store: GameStore
+    private lateinit var list: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prepareWindow()
+        store = GameStore(this)
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
+        }
+        column.addView(topBar("Library") { finish() })
+
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dpi(24f))
+        }
+        scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        setContentView(screenRoot(column))
+        refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    private fun refresh() {
+        list.removeAllViews()
+        val games = store.library()
+
+        if (games.isEmpty()) {
+            list.addView(
+                label(
+                    "No saved games yet.\nEvery game you finish, and every game you leave half played, is kept here on the device.",
+                    11f,
+                    Palette.textDim,
+                    "sans-serif",
+                    0.01f
+                ).apply {
+                    setLineSpacing(dpi(3f).toFloat(), 1f)
+                    setPadding(0, dpi(24f), 0, 0)
+                }
+            )
+            return
+        }
+
+        for (g in games) {
+            list.addView(card(g), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.topMargin = dpi(6f)
+                it.bottomMargin = dpi(6f)
+            })
+        }
+    }
+
+    private fun card(g: ArchivedGame): View {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(18f), dpi(14f), dpi(18f), dpi(14f))
+            background = rounded(Palette.card, 20f, if (g.resumable) Color.argb(70, 242, 178, 74) else Color.argb(22, 255, 255, 255), 1f)
+        }
+
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(title(g.title, 15f, Palette.text, 0.01f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(
+            label(
+                if (g.resumable) "IN PROGRESS" else g.result,
+                9f,
+                if (g.resumable) Palette.accent else Palette.mint,
+                "sans-serif-medium",
+                0.14f
+            )
+        )
+        c.addView(top)
+
+        val moves = g.moves.size
+        val meta = StringBuilder()
+        meta.append(if (g.isAi) "vs ${g.difficulty} engine" else "Two players")
+        meta.append(" · ").append(moves).append(if (moves == 1) " move" else " moves")
+        if (!g.resumable) meta.append(" · ").append(g.detail)
+        c.addView(
+            label(meta.toString(), 10f, Palette.textDim, "sans-serif", 0.01f).apply {
+                setPadding(0, dpi(6f), 0, 0)
+            }
+        )
+        c.addView(
+            label(dateText(g.savedAt), 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
+                setPadding(0, dpi(4f), 0, 0)
+            }
+        )
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dpi(12f), 0, 0)
+        }
+        val review = pill("Review", false)
+        review.setOnClickListener {
+            startActivity(ReviewActivity.intent(this, g.moves))
+        }
+        buttons.addView(review, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
+
+        if (g.resumable) {
+            val resume = pill("Resume", true)
+            resume.setOnClickListener {
+                val intent = Intent(this, GameActivity::class.java).apply {
+                    putExtra(GameActivity.EXTRA_RESUME_ID, g.id)
+                }
+                startActivity(intent)
+            }
+            buttons.addView(resume, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
+        }
+
+        val delete = pill("Delete", false)
+        delete.setOnClickListener { confirmDelete(g) }
+        buttons.addView(delete, LinearLayout.LayoutParams(0, dpi(40f), 0.8f).also { it.rightMargin = dpi(6f) })
+        c.addView(buttons)
+
+        return c
+    }
+
+    private fun dateText(time: Long): String =
+        SimpleDateFormat("d MMM yyyy · HH:mm", Locale.US).format(Date(time))
+
+    private fun confirmDelete(g: ArchivedGame) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete this game?")
+            .setMessage("It is removed from the library on this device. This cannot be undone.")
+            .setNegativeButton("Keep", null)
+            .setPositiveButton("Delete") { _, _ ->
+                store.delete(g.id)
+                refresh()
+            }
+            .show()
+    }
+}

@@ -14,7 +14,9 @@ logic, is covered by a test. Nothing here is simulated.
 | Move list in SAN, undo, board flip, hint, resign | Yes | Yes | Yes | Done |
 | FEN import/export | Yes | Yes | Yes | Done |
 | PGN export | Yes (clipboard) | Yes | Yes | Done |
-| Time controls and clocks | No | Yes | Yes | Planned |
+| Time controls and clocks | Yes — 1+0, 3+2, 10+0, no clock | Yes | Yes | Done |
+| Saved games, resume | Yes — local library | Yes | Yes | Done |
+| Board and piece themes | Yes — 3 boards, 2 piece renderings | Many | Many | Done |
 | Chess variants (960, atomic, …) | No | Yes | Yes | Not planned for v1 |
 | Online multiplayer, private rooms, friend challenges | No | Yes | Yes | Needs infrastructure |
 | Spectator mode | No | Yes | Yes | Needs infrastructure |
@@ -33,10 +35,12 @@ logic, is covered by a test. Nothing here is simulated.
 | Capability | Gambit | Status |
 |---|---|---|
 | Engine analysis of a position | Yes — the same engine that plays | Done |
-| Move classification (blunder / mistake / inaccuracy) | No | Planned — engine deltas per move |
-| Evaluation bar and game review | No | Planned |
-| Opening explorer | No | Needs an opening database |
-| Daily puzzles, tactics, endgame drills | No | Planned — bundled position sets |
+| Move classification (blunder / mistake / inaccuracy) | Yes — best move versus played move at the same depth | Done — tested |
+| Evaluation bar and game review | Yes — per-ply review, accuracy per side | Done |
+| Daily puzzles, tactics | Yes — 11 bundled positions, daily streak | Done |
+| Opening trainer | Yes — 4 lines, out-of-theory detection | Done |
+| Opening explorer | No — needs an opening database | Not planned for v1 |
+| Endgame drills | No | Planned — bundled position sets |
 | Coaching, adaptive difficulty | No | Planned after move classification |
 
 ## Performance

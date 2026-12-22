@@ -40,6 +40,14 @@ class BoardView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** Square colours. Changing it drops the cached board surface so it repaints. */
+    var theme: BoardTheme = BoardThemes.ALL[0]
+        set(value) {
+            field = value
+            cacheSpan = -1f
+            invalidate()
+        }
+
     var interactive = true
         set(value) {
             field = value
@@ -257,7 +265,7 @@ class BoardView @JvmOverloads constructor(
     private fun drawSquares(canvas: Canvas) {
         for (sq in 0..63) {
             val light = ((sq shr 3) + (sq and 7)) % 2 == 1
-            paint.color = if (light) Palette.sqLight else Palette.sqDark
+            paint.color = if (light) theme.light else theme.dark
             val l = squareLeft(sq)
             val t = squareTop(sq)
             canvas.drawRect(l, t, l + cell, t + cell, paint)
@@ -266,7 +274,7 @@ class BoardView @JvmOverloads constructor(
 
     private fun drawHighlights(canvas: Canvas, st: GameState) {
         if (lastFrom >= 0) {
-            paint.color = Color.argb(58, 242, 178, 74)
+            paint.color = theme.mark
             canvas.drawRect(squareLeft(lastFrom), squareTop(lastFrom), squareLeft(lastFrom) + cell, squareTop(lastFrom) + cell, paint)
             canvas.drawRect(squareLeft(lastTo), squareTop(lastTo), squareLeft(lastTo) + cell, squareTop(lastTo) + cell, paint)
         }
@@ -291,7 +299,7 @@ class BoardView @JvmOverloads constructor(
             val l = squareLeft(selected)
             val t = squareTop(selected)
             rect.set(l, t, l + cell, t + cell)
-            paint.color = Color.argb(70, 242, 178, 74)
+            paint.color = theme.mark
             canvas.drawRect(rect, paint)
             stroke.style = Paint.Style.STROKE
             stroke.strokeWidth = context.dp(2.4f)
@@ -325,7 +333,7 @@ class BoardView @JvmOverloads constructor(
         for (fi in 0..7) {
             val file = if (flipped) 7 - fi else fi
             val light = (file and 1) == 1
-            text.color = if (light) Color.argb(120, 58, 62, 44) else Color.argb(110, 245, 240, 226)
+            text.color = if (light) theme.inkOnLight else theme.inkOnDark
             val s = (('a'.code + file).toChar()).toString()
             canvas.drawText(s, ox + fi * cell + cell * 0.075f, oy + 7 * cell + cell * 0.83f, text)
         }
@@ -333,7 +341,7 @@ class BoardView @JvmOverloads constructor(
             val rank = if (flipped) ri else 7 - ri
             val leftFile = if (flipped) 7 else 0
             val light = ((rank + leftFile) % 2) == 1
-            text.color = if (light) Color.argb(120, 58, 62, 44) else Color.argb(110, 245, 240, 226)
+            text.color = if (light) theme.inkOnLight else theme.inkOnDark
             val s = (('1'.code + rank).toChar()).toString()
             canvas.drawText(s, ox + cell * 0.075f, oy + ri * cell + cell * 0.24f, text)
         }
