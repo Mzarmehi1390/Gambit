@@ -14,6 +14,7 @@ import com.gambit.chess.game.typeOf
 import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.BoardTheme
 import com.gambit.chess.ui.BoardThemes
+import com.gambit.chess.ui.Material
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -116,6 +117,14 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
     internal var flip = false
         private set
 
+    @Volatile
+    internal var boardFinish: Material = Material.WOOD
+        private set
+
+    @Volatile
+    internal var pieceFinish: Material = Material.IVORY
+        private set
+
     private val renderer = BoardRenderer(this)
 
     private val hintClear = Runnable {
@@ -165,6 +174,24 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         set(value) {
             themeValue = value
             publish()
+        }
+
+    /** The finish of the squares: wood, marble, ceramic, obsidian or ivory. */
+    override var boardMaterial: Material
+        get() = boardFinish
+        set(value) {
+            if (boardFinish == value) return
+            boardFinish = value
+            requestRender()
+        }
+
+    /** The finish of the pieces, the light and the dark side alike. */
+    var pieceMaterial: Material
+        get() = pieceFinish
+        set(value) {
+            if (pieceFinish == value) return
+            pieceFinish = value
+            requestRender()
         }
 
     override var onMove: ((Int) -> Unit)? = null
@@ -526,6 +553,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var uEye = 0
     private var uSpecular = 0
     private var uShininess = 0
+    private var uGrain = 0
+    private var uMaterial = 0
 
     private var boardMesh: GlMesh? = null
     private var frameMesh: GlMesh? = null
@@ -554,6 +583,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         uEye = GLES20.glGetUniformLocation(program, "uEye")
         uSpecular = GLES20.glGetUniformLocation(program, "uSpecular")
         uShininess = GLES20.glGetUniformLocation(program, "uShininess")
+        uGrain = GLES20.glGetUniformLocation(program, "uGrain")
+        uMaterial = GLES20.glGetUniformLocation(program, "uMaterial")
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -601,17 +632,29 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             builtVersion = snapshot.version
         }
 
+        val boardFinish = view.boardFinish
+        val pieceFinish = view.pieceFinish
+        val lightSide = pieceFinish.lightChannels()
+        val darkSide = pieceFinish.darkChannels()
+
+        // The board: the palette gives the colours, the finish gives the pattern and gloss.
         place(0f, 0f, 0f, 0f, 1f)
         GLES20.glUniform3f(uBase, 1f, 1f, 1f)
-        GLES20.glUniform1f(uSpecular, 0.07f)
-        GLES20.glUniform1f(uShininess, 14f)
+        GLES20.glUniform1i(uMaterial, boardFinish.pattern)
+        GLES20.glUniform1f(uGrain, boardFinish.grain)
+        GLES20.glUniform1f(uSpecular, boardFinish.specular)
+        GLES20.glUniform1f(uShininess, boardFinish.shininess)
         boardMesh?.draw(aPos, aNormal, aColor)
 
+        // The frame is the same finish, quieter.
         place(0f, 0f, 0f, 0f, 1f)
-        GLES20.glUniform1f(uSpecular, 0.55f)
-        GLES20.glUniform1f(uShininess, 52f)
+        GLES20.glUniform1f(uGrain, boardFinish.grain * 0.55f)
+        GLES20.glUniform1f(uSpecular, boardFinish.specular * 0.8f)
         frameMesh?.draw(aPos, aNormal, aColor)
 
+        // Markers are flat colour: no finish over them.
+        GLES20.glUniform1i(uMaterial, -1)
+        GLES20.glUniform1f(uGrain, 0f)
         GLES20.glUniform1f(uSpecular, 0f)
         GLES20.glUniform1f(uShininess, 8f)
         for (square in snapshot.targets) {
@@ -623,6 +666,11 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             ringMesh?.draw(aPos, aNormal, aColor)
         }
 
+        // Pieces: the finish of the piece material, on the light and on the dark side.
+        GLES20.glUniform1i(uMaterial, pieceFinish.pattern)
+        GLES20.glUniform1f(uGrain, pieceFinish.grain)
+        GLES20.glUniform1f(uSpecular, pieceFinish.specular)
+        GLES20.glUniform1f(uShininess, pieceFinish.shininess)
         for (square in 0..63) {
             val piece = snapshot.squares[square]
             if (piece == EMPTY) continue
@@ -635,9 +683,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 if (white) 0f else 180f,
                 1f
             )
-            GLES20.glUniform3f(uBase, if (white) 0.94f else 0.17f, if (white) 0.91f else 0.20f, if (white) 0.84f else 0.27f)
-            GLES20.glUniform1f(uSpecular, 0.35f)
-            GLES20.glUniform1f(uShininess, 42f)
+            val side = if (white) lightSide else darkSide
+            GLES20.glUniform3f(uBase, side[0], side[1], side[2])
             mesh.draw(aPos, aNormal, aColor)
         }
 
@@ -653,9 +700,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                     0f,
                     GlBoardView.PROMO_SCALE
                 )
-                GLES20.glUniform3f(uBase, 0.96f, 0.85f, 0.60f)
-                GLES20.glUniform1f(uSpecular, 0.45f)
-                GLES20.glUniform1f(uShininess, 40f)
+                GLES20.glUniform3f(uBase, lightSide[0], lightSide[1], lightSide[2])
                 mesh.draw(aPos, aNormal, aColor)
             }
         }
@@ -678,10 +723,12 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             uniform mat4 uModel;
             varying vec3 vNormal;
             varying vec3 vWorld;
+            varying vec3 vPos;
             varying vec4 vColor;
             void main() {
                 vec4 world = uModel * vec4(aPos, 1.0);
                 vWorld = world.xyz;
+                vPos = aPos;
                 vNormal = (uModel * vec4(aNormal, 0.0)).xyz;
                 vColor = aColor;
                 gl_Position = uViewProj * world;
@@ -689,7 +736,11 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         """
 
         const val FRAGMENT_SHADER = """
+            #ifdef GL_FRAGMENT_PRECISION_HIGH
+            precision highp float;
+            #else
             precision mediump float;
+            #endif
             uniform vec3 uBase;
             uniform vec3 uLightDir;
             uniform vec3 uLightColor;
@@ -697,19 +748,79 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             uniform vec3 uEye;
             uniform float uSpecular;
             uniform float uShininess;
+            uniform float uGrain;
+            uniform int uMaterial;
             varying vec3 vNormal;
             varying vec3 vWorld;
+            varying vec3 vPos;
             varying vec4 vColor;
+
+            float hash21(vec2 p) {
+                p = fract(p * vec2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return fract(p.x * p.y);
+            }
+
+            float vnoise(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                vec2 u = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + vec2(1.0, 0.0));
+                float c = hash21(i + vec2(0.0, 1.0));
+                float d = hash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            }
+
+            float fbm(vec2 p) {
+                float sum = 0.0;
+                float amp = 0.5;
+                for (int i = 0; i < 3; i++) {
+                    sum += amp * vnoise(p);
+                    p = p * 2.03 + 1.7;
+                    amp *= 0.5;
+                }
+                return sum;
+            }
+
+            vec3 finish(vec3 base) {
+                if (uMaterial < 0) return base;
+                vec2 p = vPos.xz + vec2(vPos.y * 0.8, vPos.y * 0.35);
+                if (uMaterial == 0) {
+                    float g = fbm(p * vec2(3.2, 0.8));
+                    float band = 0.5 + 0.5 * sin((p.x * 1.5 + g * 3.4) * 6.2831);
+                    return base * (1.0 - uGrain * 0.16 + uGrain * 0.28 * band);
+                }
+                if (uMaterial == 1) {
+                    float cloud = fbm(p * 1.6);
+                    float vein = abs(sin((p.x + p.y * 0.6) * 2.1 + cloud * 5.0));
+                    float line = smoothstep(0.86, 1.0, vein);
+                    vec3 body = base * (0.92 + 0.14 * cloud);
+                    return mix(body, vec3(1.0), line * uGrain * 0.35) * (1.0 - line * uGrain * 0.10);
+                }
+                if (uMaterial == 2) {
+                    float speck = vnoise(p * 48.0);
+                    return base * (1.0 + (speck - 0.5) * 0.05 * uGrain);
+                }
+                if (uMaterial == 3) {
+                    float sheen = fbm(p * 1.9);
+                    float glass = smoothstep(0.35, 0.85, sheen);
+                    return base * (1.0 - uGrain * 0.28 + uGrain * 0.32 * glass);
+                }
+                float soft = vnoise(p * 7.0);
+                return base * (1.0 - uGrain * 0.05 + uGrain * 0.10 * soft);
+            }
+
             void main() {
                 vec3 n = normalize(vNormal);
                 vec3 l = normalize(uLightDir);
                 vec3 v = normalize(uEye - vWorld);
                 vec3 h = normalize(l + v);
+                vec3 base = finish(vColor.rgb * uBase);
                 float diff = max(dot(n, l), 0.0);
                 float fill = max(dot(n, normalize(vec3(-0.5, 0.35, -0.8))), 0.0) * 0.22;
                 float spec = pow(max(dot(n, h), 0.0), uShininess) * uSpecular;
                 float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
-                vec3 base = vColor.rgb * uBase;
                 vec3 color = base * (uAmbient + uLightColor * (diff + fill)) + uLightColor * spec + base * rim;
                 gl_FragColor = vec4(color, vColor.a);
             }

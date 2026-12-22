@@ -48,6 +48,15 @@ class BoardView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** The finish the squares are drawn with; it is baked into the cached board surface. */
+    override var boardMaterial: Material = Material.WOOD
+        set(value) {
+            if (field == value) return
+            field = value
+            cacheSpan = -1f
+            invalidate()
+        }
+
     override var interactive = true
         set(value) {
             field = value
@@ -112,6 +121,7 @@ class BoardView @JvmOverloads constructor(
 
     private val hintPath = Path()
     private var hintPathKey = Long.MIN_VALUE
+    private val finishPath = Path()
 
     override fun setLastMove(from: Int, to: Int) {
         lastFrom = from
@@ -259,11 +269,84 @@ class BoardView @JvmOverloads constructor(
             val c = Canvas(cache)
             c.translate(-ox, -oy)
             drawSquares(c)
+            drawFinish(c)
             drawSheen(c)
             boardCache = cache
             cacheSpan = span
         }
         canvas.drawBitmap(cache, ox, oy, bitmapPaint)
+    }
+
+    /**
+     * The finish of the squares, drawn once into the cached board surface: the same
+     * materials the 3D board uses, at the scale a flat board can carry.
+     */
+    private fun drawFinish(canvas: Canvas) {
+        when (boardMaterial) {
+            Material.WOOD -> drawWood(canvas)
+            Material.MARBLE -> drawMarble(canvas)
+            Material.OBSIDIAN -> drawGloss(canvas)
+            else -> Unit
+        }
+    }
+
+    private fun drawWood(canvas: Canvas) {
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = cell * 0.018f
+        for (sq in 0..63) {
+            val left = squareLeft(sq)
+            val top = squareTop(sq)
+            val seed = (sq * 37 + (sq shr 3) * 11) % 7
+            for (k in 0 until 3) {
+                val y = top + cell * (0.2f + k * 0.3f) + cell * 0.02f * ((seed + k) % 3)
+                stroke.color = Color.argb(16 + k * 5, 46, 28, 12)
+                finishPath.reset()
+                finishPath.moveTo(left + cell * 0.04f, y)
+                finishPath.quadTo(
+                    left + cell * 0.5f,
+                    y + cell * 0.06f * (((seed + k) % 2) * 2 - 1),
+                    left + cell * 0.96f,
+                    y
+                )
+                canvas.drawPath(finishPath, stroke)
+            }
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
+    }
+
+    private fun drawMarble(canvas: Canvas) {
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = cell * 0.03f
+        for (i in 0 until 7) {
+            finishPath.reset()
+            var x = ox + span * (0.05f + i * 0.16f)
+            var y = oy
+            finishPath.moveTo(x, y)
+            var step = 0
+            while (y < oy + span) {
+                val nx = (x + cell * (0.35f * (((i + step) % 3) - 1))).coerceIn(ox, ox + span)
+                val ny = y + cell * 0.85f
+                finishPath.lineTo(nx, ny)
+                x = nx
+                y = ny
+                step++
+            }
+            stroke.color = Color.argb(16 + (i % 3) * 6, 106, 118, 130)
+            canvas.drawPath(finishPath, stroke)
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
+    }
+
+    private fun drawGloss(canvas: Canvas) {
+        paint.shader = LinearGradient(
+            ox, oy, ox + span * 0.7f, oy + span,
+            intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(26, 0, 0, 0)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + span, oy + span, paint)
+        paint.shader = null
     }
 
     private fun drawSquares(canvas: Canvas) {

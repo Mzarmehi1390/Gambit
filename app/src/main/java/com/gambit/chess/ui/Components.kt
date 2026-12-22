@@ -101,12 +101,19 @@ class ChipRow(
             paint()
         }
 
+    /** Text size of the chips: a row of five is set smaller than a row of two. */
+    var textSize: Float = 12f
+        set(value) {
+            field = value
+            for (v in views) v.setTextSize(TypedValue.COMPLEX_UNIT_SP, value)
+        }
+
     init {
         orientation = HORIZONTAL
         for (i in labels.indices) {
             val chip = TextView(context).apply {
                 text = labels[i]
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 letterSpacing = 0.04f
                 gravity = Gravity.CENTER

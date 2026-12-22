@@ -20,7 +20,9 @@ import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.EvalBarView
 import com.gambit.chess.ui.IconButton
+import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.pill
@@ -105,6 +107,8 @@ class ReviewActivity : Activity() {
 
         board = BoardView(this)
         board.theme = BoardThemes.byIndex(0)
+        board.boardMaterial = Material.byIndex(com.gambit.chess.data.GameStore(this).boardMaterial)
+        PieceArt.material = Material.byIndex(com.gambit.chess.data.GameStore(this).pieceMaterial)
         board.interactive = false
         contentBox.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -157,7 +161,10 @@ class ReviewActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        board.theme = BoardThemes.byIndex(com.gambit.chess.data.GameStore(this).boardTheme)
+        val store = com.gambit.chess.data.GameStore(this)
+        board.theme = BoardThemes.byIndex(store.boardTheme)
+        board.boardMaterial = Material.byIndex(store.boardMaterial)
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
         board.invalidate()
     }
 

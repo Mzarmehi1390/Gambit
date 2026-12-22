@@ -8,12 +8,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.game.GameState
+import com.gambit.chess.gl.GlBoardView
+import com.gambit.chess.gl.GlSupport
 import com.gambit.chess.ui.BoardTheme
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.ChipRow
+import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.PieceStyles
@@ -27,13 +30,17 @@ import com.gambit.chess.ui.title
 import com.gambit.chess.ui.topBar
 
 /**
- * Themes: three board palettes and two piece renderings. The choice is stored and
- * repaints the preview — and every board in the app — immediately.
+ * Themes: three board palettes, two piece renderings and the five finishes the board and
+ * the pieces can be made of. The chosen combination is previewed on the 3D board, stored,
+ * and applied to the 2D board, the captured rows and the promotion picker at once.
  */
 class ThemesActivity : Activity() {
 
     private lateinit var store: GameStore
-    private lateinit var preview: BoardView
+
+    private var preview2d: BoardView? = null
+    private var preview3d: GlBoardView? = null
+
     private val boardRows = ArrayList<View>()
     private val pieceRows = ArrayList<View>()
 
@@ -42,19 +49,14 @@ class ThemesActivity : Activity() {
         prepareWindow()
         store = GameStore(this)
         PieceArt.style = store.pieceStyle
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
         column.addView(topBar("Themes") { finish() })
-
-        preview = BoardView(this).apply {
-            theme = BoardThemes.byIndex(store.boardTheme)
-            interactive = false
-            state = GameState()
-        }
-        column.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
+        column.addView(buildPreview(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -76,6 +78,10 @@ class ThemesActivity : Activity() {
                 it.bottomMargin = dpi(5f)
             })
         }
+        content.addView(finishRow("Board finish", store.boardMaterial) { index ->
+            store.boardMaterial = index
+            applyStyle()
+        })
 
         content.addView(sectionLabel("PIECES"))
         for (i in PieceStyles.names.indices) {
@@ -86,9 +92,78 @@ class ThemesActivity : Activity() {
                 it.bottomMargin = dpi(5f)
             })
         }
+        content.addView(finishRow("Piece finish", store.pieceMaterial) { index ->
+            store.pieceMaterial = index
+            applyStyle()
+        })
 
         setContentView(screenRoot(column))
         paintSelection()
+    }
+
+    /** The live preview: the 3D board where the device can draw it, the 2D board otherwise. */
+    private fun buildPreview(): View {
+        if (!GlSupport.available(this)) {
+            val view = BoardView(this).apply {
+                theme = BoardThemes.byIndex(store.boardTheme)
+                boardMaterial = Material.byIndex(store.boardMaterial)
+                interactive = false
+                state = GameState()
+            }
+            preview2d = view
+            return view
+        }
+        val view = GlBoardView(this).apply {
+            theme = BoardThemes.byIndex(store.boardTheme)
+            boardMaterial = Material.byIndex(store.boardMaterial)
+            pieceMaterial = Material.byIndex(store.pieceMaterial)
+            interactive = false
+            state = GameState()
+        }
+        preview3d = view
+        return view
+    }
+
+    private fun finishRow(caption: String, current: Int, onPick: (Int) -> Unit): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(
+            label(caption, 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
+                setPadding(0, dpi(8f), 0, dpi(6f))
+            }
+        )
+        val row = ChipRow(this, Material.ALL.map { it.title }) { index -> onPick(index) }
+        row.textSize = 10.5f
+        row.index = current.coerceIn(0, Material.ALL.size - 1)
+        box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        return box
+    }
+
+    /** Hands the stored choice to the preview and to the 2D piece drawing. */
+    private fun applyStyle() {
+        val palette = BoardThemes.byIndex(store.boardTheme)
+        val boardFinish = Material.byIndex(store.boardMaterial)
+        val pieceFinish = Material.byIndex(store.pieceMaterial)
+
+        PieceArt.style = store.pieceStyle
+        PieceArt.material = pieceFinish
+
+        preview2d?.theme = palette
+        preview2d?.boardMaterial = boardFinish
+        preview2d?.invalidate()
+
+        preview3d?.theme = palette
+        preview3d?.boardMaterial = boardFinish
+        preview3d?.pieceMaterial = pieceFinish
+    }
+
+    override fun onPause() {
+        preview3d?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        preview3d?.onResume()
     }
 
     private fun boardRow(theme: BoardTheme): View {
@@ -99,8 +174,7 @@ class ThemesActivity : Activity() {
             isClickable = true
             setOnClickListener {
                 store.boardTheme = theme.index
-                preview.theme = theme
-                preview.invalidate()
+                applyStyle()
                 paintSelection()
             }
         }
@@ -129,8 +203,7 @@ class ThemesActivity : Activity() {
             isClickable = true
             setOnClickListener {
                 store.pieceStyle = style
-                PieceArt.style = style
-                preview.invalidate()
+                applyStyle()
                 paintSelection()
             }
         }

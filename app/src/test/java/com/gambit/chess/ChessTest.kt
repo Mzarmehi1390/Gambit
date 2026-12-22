@@ -30,6 +30,7 @@ import com.gambit.chess.game.san
 import com.gambit.chess.gl.BoardGeometry
 import com.gambit.chess.gl.MeshData
 import com.gambit.chess.gl.Pieces
+import com.gambit.chess.ui.Material
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -817,5 +818,63 @@ class GeometryTest {
         assertEquals(0x7F7F7F, BoardGeometry.blend(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0.5f) and 0xFFFFFF)
         val lifted = BoardGeometry.blend(0xFFEFE3CB.toInt(), 0xFFF2B24A.toInt(), 0.55f)
         assertEquals(0xFF, (lifted ushr 24) and 0xFF)
+    }
+}
+
+class MaterialTest {
+
+    private fun luminance(color: Int): Float {
+        val r = ((color shr 16) and 0xFF) / 255f
+        val g = ((color shr 8) and 0xFF) / 255f
+        val b = (color and 0xFF) / 255f
+        return 0.299f * r + 0.587f * g + 0.114f * b
+    }
+
+    @Test
+    fun theFiveFinishesAreAvailable() {
+        assertEquals(5, Material.ALL.size)
+        assertEquals(
+            listOf("wood", "marble", "ceramic", "obsidian", "ivory"),
+            Material.ALL.map { it.key }
+        )
+        assertEquals(5, Material.ALL.map { it.pattern }.toSet().size)
+        for (m in Material.ALL) {
+            assertTrue(m.title.isNotEmpty())
+            assertTrue(m.note.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun everyFinishKeepsALightSideAndADarkSide() {
+        for (m in Material.ALL) {
+            assertTrue("${m.key}: the light side must be light", luminance(m.light) > 0.55f)
+            assertTrue("${m.key}: the dark side must be dark", luminance(m.dark) < 0.45f)
+            assertTrue("${m.key}: grain in range", m.grain > 0f && m.grain <= 1f)
+            assertTrue("${m.key}: specular in range", m.specular >= 0f && m.specular < 1f)
+            assertTrue("${m.key}: shininess is positive", m.shininess > 0f)
+        }
+    }
+
+    @Test
+    fun theLookupFallsBackToAFinishThatExists() {
+        for (i in Material.ALL.indices) {
+            assertEquals(Material.ALL[i], Material.byIndex(i))
+            assertEquals(Material.ALL[i], Material.byKey(Material.ALL[i].key))
+        }
+        assertEquals(Material.WOOD, Material.byIndex(-1))
+        assertEquals(Material.WOOD, Material.byIndex(99))
+        assertEquals(Material.WOOD, Material.byKey("nope"))
+        assertEquals(Material.WOOD, Material.byKey(null))
+    }
+
+    @Test
+    fun theChannelsStayInRange() {
+        for (m in Material.ALL) {
+            for (c in m.lightChannels()) assertTrue(c >= 0f && c <= 1f)
+            for (c in m.darkChannels()) assertTrue(c >= 0f && c <= 1f)
+        }
+        val marble = Material.MARBLE.lightChannels()
+        assertEquals(239 / 255f, marble[0], 0.001f)
+        assertEquals(232 / 255f, marble[2], 0.001f)
     }
 }

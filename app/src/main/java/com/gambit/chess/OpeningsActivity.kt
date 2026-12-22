@@ -20,7 +20,9 @@ import com.gambit.chess.game.Mv
 import com.gambit.chess.game.san
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.pill
@@ -89,6 +91,8 @@ class OpeningsActivity : Activity() {
 
         board = BoardView(this)
         board.theme = BoardThemes.byIndex(store.boardTheme)
+        board.boardMaterial = Material.byIndex(store.boardMaterial)
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
         board.onMove = { move -> onPlayerMove(move) }
         trainBox.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -126,6 +130,8 @@ class OpeningsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         board.theme = BoardThemes.byIndex(store.boardTheme)
+        board.boardMaterial = Material.byIndex(store.boardMaterial)
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
         board.invalidate()
     }
 

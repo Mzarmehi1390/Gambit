@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.ui.IconButton
+import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.card
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
         prepareWindow()
         store = GameStore(this)
         PieceArt.style = store.pieceStyle
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
 
         val (scroll, column) = scrollColumn(18f)
         column.setPadding(column.paddingLeft, dpi(14f), column.paddingRight, column.paddingBottom)
@@ -66,6 +68,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         PieceArt.style = store.pieceStyle
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
         refresh()
     }
 

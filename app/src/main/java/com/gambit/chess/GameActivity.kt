@@ -46,6 +46,7 @@ import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.CapturedRow
 import com.gambit.chess.ui.IconButton
+import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
@@ -145,6 +146,7 @@ class GameActivity : Activity() {
         prepareWindow()
         store = GameStore(this)
         PieceArt.style = store.pieceStyle
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
 
         setContentView(buildUi())
         applyBoard()
@@ -173,8 +175,7 @@ class GameActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        board.theme = BoardThemes.byIndex(store.boardTheme)
-        PieceArt.style = store.pieceStyle
+        applyBoardStyle()
         board.refresh()
         board3d?.onResume()
         if (!thinking && !gameOver) clock?.resume(SystemClock.uptimeMillis())
@@ -483,7 +484,7 @@ class GameActivity : Activity() {
 
     /** Replays the current state onto whichever board is showing. */
     private fun rebindBoard() {
-        board.theme = BoardThemes.byIndex(store.boardTheme)
+        applyBoardStyle()
         board.flipped = flipped
         board.state = game
         board.interactive = !thinking && !gameOver && isHumanTurn()
@@ -494,6 +495,20 @@ class GameActivity : Activity() {
             board.setLastMove(Mv.from(last), Mv.to(last))
         }
         board.refresh()
+    }
+
+    /** Hands the stored palette, finishes and piece rendering to the boards and the pieces. */
+    private fun applyBoardStyle() {
+        val palette = BoardThemes.byIndex(store.boardTheme)
+        val boardFinish = Material.byIndex(store.boardMaterial)
+        val pieceFinish = Material.byIndex(store.pieceMaterial)
+
+        PieceArt.style = store.pieceStyle
+        PieceArt.material = pieceFinish
+
+        board.theme = palette
+        board.boardMaterial = boardFinish
+        board3d?.pieceMaterial = pieceFinish
     }
 
     // ---------------------------------------------------------------- game flow

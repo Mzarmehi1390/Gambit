@@ -4,6 +4,7 @@ import android.content.Context
 import com.gambit.chess.game.Difficulty
 import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.WHITE
+import com.gambit.chess.ui.Material
 import java.util.Calendar
 
 /** Local calendar day number: changes at local midnight, not at UTC midnight. */
@@ -105,6 +106,16 @@ class GameStore(context: Context) {
         get() = prefs.getBoolean(KEY_BOARD_3D, false)
         set(value) = prefs.edit().putBoolean(KEY_BOARD_3D, value).apply()
 
+    /** The finish of the board: an index into [Material.ALL]. */
+    var boardMaterial: Int
+        get() = prefs.getInt(KEY_BOARD_MATERIAL, Material.WOOD.ordinal)
+        set(value) = prefs.edit().putInt(KEY_BOARD_MATERIAL, value).apply()
+
+    /** The finish of the pieces: an index into [Material.ALL]. */
+    var pieceMaterial: Int
+        get() = prefs.getInt(KEY_PIECE_MATERIAL, Material.IVORY.ordinal)
+        set(value) = prefs.edit().putInt(KEY_PIECE_MATERIAL, value).apply()
+
     var timeControlKey: String
         get() = prefs.getString(KEY_TIME_CONTROL, TimeControl.BLITZ.key) ?: TimeControl.BLITZ.key
         set(value) = prefs.edit().putString(KEY_TIME_CONTROL, value).apply()
@@ -135,6 +146,8 @@ class GameStore(context: Context) {
         private const val KEY_BOARD_THEME = "board_theme"
         private const val KEY_PIECE_STYLE = "piece_style"
         private const val KEY_BOARD_3D = "board_3d"
+        private const val KEY_BOARD_MATERIAL = "board_material"
+        private const val KEY_PIECE_MATERIAL = "piece_material"
         private const val KEY_TIME_CONTROL = "time_control"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"

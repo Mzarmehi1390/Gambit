@@ -12,6 +12,7 @@ interface BoardSurface {
     var flipped: Boolean
     var interactive: Boolean
     var theme: BoardTheme
+    var boardMaterial: Material
     var onMove: ((Int) -> Unit)?
 
     fun setLastMove(from: Int, to: Int)

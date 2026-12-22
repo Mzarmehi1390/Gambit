@@ -57,7 +57,14 @@ object PieceArt {
             if (field == value) return
             field = value
             bitmaps.clear()
-            tintPaint.colorFilter = filterFor(value)
+        }
+
+    /** The finish the pieces are made of; it tints the drawing of both sides. */
+    var material: Material = Material.IVORY
+        set(value) {
+            if (field == value) return
+            field = value
+            bitmaps.clear()
         }
 
     fun attach(context: Context) {
@@ -85,17 +92,33 @@ object PieceArt {
         for (p in types) bitmapFor(p)
     }
 
-    private fun filterFor(style: Int): ColorFilter? {
-        if (style != PieceStyles.SOFT) return null
-        // Lifts the blacks to a soft slate and keeps the whites at ivory level: the
-        // same shapes, at a lower contrast, for people who want a lighter board.
-        val lift = 58f
-        val scale = (255f - lift) / 255f
+    /**
+     * The colour filter for one piece: the soft style lifts the blacks, the material
+     * tints each side towards its own colour. Composed into one matrix, applied once when
+     * the piece is rasterised.
+     */
+    private fun filterFor(piece: Int): ColorFilter {
+        val soft = style == PieceStyles.SOFT
+        val light = colorOf(piece) == WHITE
+
+        val gain: FloatArray
+        val bias: FloatArray
+        if (light) {
+            gain = material.lightChannels()
+            bias = floatArrayOf(0f, 0f, 0f)
+        } else {
+            gain = floatArrayOf(0.72f, 0.72f, 0.72f)
+            val dark = material.darkChannels()
+            bias = floatArrayOf(dark[0] * 0.8f, dark[1] * 0.8f, dark[2] * 0.8f)
+        }
+
+        val s = if (soft) 0.7725f else 1f
+        val lift = if (soft) 58f else 0f
         return ColorMatrixColorFilter(
             floatArrayOf(
-                scale, 0f, 0f, 0f, lift,
-                0f, scale, 0f, 0f, lift,
-                0f, 0f, scale, 0f, lift,
+                s * gain[0], 0f, 0f, 0f, lift * gain[0] + bias[0],
+                0f, s * gain[1], 0f, 0f, lift * gain[1] + bias[1],
+                0f, 0f, s * gain[2], 0f, lift * gain[2] + bias[2],
                 0f, 0f, 0f, 1f, 0f
             )
         )
@@ -118,16 +141,12 @@ object PieceArt {
         drawable.setBounds(0, 0, CANON, CANON)
         drawable.draw(canvas)
 
-        val bitmap = if (tintPaint.colorFilter == null) {
-            raw
-        } else {
-            val filtered = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
-            Canvas(filtered).drawBitmap(raw, 0f, 0f, tintPaint)
-            raw.recycle()
-            filtered
-        }
+        tintPaint.colorFilter = filterFor(piece)
+        val filtered = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
+        Canvas(filtered).drawBitmap(raw, 0f, 0f, tintPaint)
+        raw.recycle()
 
-        bitmaps[piece] = bitmap
-        return bitmap
+        bitmaps[piece] = filtered
+        return filtered
     }
 }
