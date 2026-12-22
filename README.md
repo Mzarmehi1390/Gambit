@@ -10,7 +10,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 |---|---|
 | **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
-| **Game** | Board, clocks, move strip, hint, undo, flip, resign, result card |
+| **Game** | Board (2D or 3D), clocks, move strip, hint, undo, flip, resign, result card |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side |
 | **Puzzles** | One daily tactic, streak counter, hint, solution |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
@@ -55,6 +55,14 @@ is reported with the move that was expected.
 animated moves, in-board promotion picker, hint arrow, undo, board flip, captured pieces
 with material count and a result card.
 
+**3D board** — the cube button in the game header swaps the board for an OpenGL ES
+rendering of the same position: a lit board with a bevelled frame and volumetric Staunton
+pieces (five surfaces of revolution, the knight swept along a curved spine). Selection,
+legal-move markers, the last move and check are painted onto the board surface. Both
+boards read the same `GameState`, so switching never touches the game, the clocks or the
+engine; the choice is remembered, and the switch is hidden when the device has no
+OpenGL ES 2.0.
+
 **Assets** — interface icons from [Lucide](https://lucide.dev) (ISC) and the Cburnett
 Staunton piece set (CC BY-SA 3.0), both shipped as vector drawables. See
 [ATTRIBUTION.md](ATTRIBUTION.md).
@@ -84,6 +92,12 @@ app/src/main/java/com/gambit/chess/
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
   ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons
   ui/Components.kt         shared screen furniture: top bar, pills, chips, cards
+  ui/BoardSurface.kt       what the game screen needs from a board, 2D or 3D
+  gl/MeshBuilder.kt        lattices, sweeps, rings, discs: geometry built on the CPU
+  gl/Pieces.kt             the six Staunton piece profiles and their meshes
+  gl/BoardGeometry.kt      squares, bevelled frame and move markers
+  gl/GlBoardView.kt        GLSurfaceView, shaders, camera, picking, 3D rendering
+  gl/GlSupport.kt          OpenGL ES 2.0 detection for the 2D fallback
 app/src/test/java/com/gambit/chess/
   ChessTest.kt             rules, engine, clocks, review, puzzles, openings, archive
 ```

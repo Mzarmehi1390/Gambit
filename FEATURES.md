@@ -17,6 +17,7 @@ logic, is covered by a test. Nothing here is simulated.
 | Time controls and clocks | Yes — 1+0, 3+2, 10+0, no clock | Yes | Yes | Done |
 | Saved games, resume | Yes — local library | Yes | Yes | Done |
 | Board and piece themes | Yes — 3 boards, 2 piece renderings | Many | Many | Done |
+| 3D board, 2D fallback | Yes — OpenGL ES 2.0, same game state | Yes (3D boards) | Yes (3D boards) | Done — 2D view is the fallback |
 | Chess variants (960, atomic, …) | No | Yes | Yes | Not planned for v1 |
 | Online multiplayer, private rooms, friend challenges | No | Yes | Yes | Needs infrastructure |
 | Spectator mode | No | Yes | Yes | Needs infrastructure |
