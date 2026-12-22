@@ -1,6 +1,7 @@
 package com.gambit.chess.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -90,6 +91,19 @@ class BoardView @JvmOverloads constructor(
     }
     private val boardPath = Path()
     private val rect = RectF()
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    // Squares and the sheen never change while the board keeps its size, so they are
+    // rendered once into a bitmap instead of being painted again on every frame.
+    private var boardCache: Bitmap? = null
+    private var cacheSpan = 0f
+
+    private val checkGlow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var glowSquare = -1
+    private var glowCell = 0f
+
+    private val hintPath = Path()
+    private var hintPathKey = Long.MIN_VALUE
 
     fun setLastMove(from: Int, to: Int) {
         lastFrom = from
@@ -108,6 +122,7 @@ class BoardView @JvmOverloads constructor(
         hintTo = Mv.to(move)
         hintUntil = SystemClock.uptimeMillis() + durationMs
         invalidate()
+        postDelayed({ if (SystemClock.uptimeMillis() >= hintUntil) invalidate() }, durationMs + 30L)
     }
 
     fun clearHint() {
@@ -178,10 +193,9 @@ class BoardView @JvmOverloads constructor(
 
         canvas.save()
         canvas.clipPath(boardPath)
-        drawSquares(canvas)
+        drawBoardSurface(canvas)
         drawHighlights(canvas, st)
         drawCoordinates(canvas)
-        drawSheen(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
         canvas.restore()
@@ -225,6 +239,21 @@ class BoardView @JvmOverloads constructor(
         }
     }
 
+    private fun drawBoardSurface(canvas: Canvas) {
+        val px = span.toInt().coerceAtLeast(1)
+        var cache = boardCache
+        if (cache == null || cacheSpan != span || cache.width != px) {
+            cache = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            val c = Canvas(cache)
+            c.translate(-ox, -oy)
+            drawSquares(c)
+            drawSheen(c)
+            boardCache = cache
+            cacheSpan = span
+        }
+        canvas.drawBitmap(cache, ox, oy, bitmapPaint)
+    }
+
     private fun drawSquares(canvas: Canvas) {
         for (sq in 0..63) {
             val light = ((sq shr 3) + (sq and 7)) % 2 == 1
@@ -244,15 +273,18 @@ class BoardView @JvmOverloads constructor(
 
         if (st.inCheck(st.side)) {
             val ks = st.kingSquare(st.side)
-            val gx = centerX(ks)
-            val gy = centerY(ks)
-            val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-            glow.shader = RadialGradient(
-                gx, gy, cell * 0.72f,
-                intArrayOf(Color.argb(150, 238, 88, 60), Color.argb(0, 238, 88, 60)),
-                null, Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(gx, gy, cell * 0.72f, glow)
+            if (glowSquare != ks || glowCell != cell) {
+                val gx = centerX(ks)
+                val gy = centerY(ks)
+                checkGlow.shader = RadialGradient(
+                    gx, gy, cell * 0.72f,
+                    intArrayOf(Color.argb(150, 238, 88, 60), Color.argb(0, 238, 88, 60)),
+                    null, Shader.TileMode.CLAMP
+                )
+                glowSquare = ks
+                glowCell = cell
+            }
+            canvas.drawCircle(centerX(ks), centerY(ks), cell * 0.72f, checkGlow)
         }
 
         if (selected >= 0) {
@@ -316,7 +348,6 @@ class BoardView @JvmOverloads constructor(
         canvas.drawRect(ox, oy, ox + span, oy + span, paint)
         paint.shader = null
     }
-
     private fun drawHint(canvas: Canvas) {
         if (hintFrom < 0 || SystemClock.uptimeMillis() > hintUntil) return
         val fx = centerX(hintFrom)
@@ -329,23 +360,26 @@ class BoardView @JvmOverloads constructor(
         stroke.color = Color.argb(190, 90, 210, 168)
         canvas.drawLine(fx, fy, tx, ty, stroke)
 
-        val angle = Math.atan2((ty - fy).toDouble(), (tx - fx).toDouble())
-        val head = cell * 0.24f
-        val p = Path()
-        p.moveTo(tx, ty)
-        p.lineTo(
-            tx - head * Math.cos(angle - 0.5).toFloat(),
-            ty - head * Math.sin(angle - 0.5).toFloat()
-        )
-        p.lineTo(
-            tx - head * Math.cos(angle + 0.5).toFloat(),
-            ty - head * Math.sin(angle + 0.5).toFloat()
-        )
-        p.close()
+        val key = (hintFrom.toLong() shl 40) or (hintTo.toLong() shl 32) or cell.toLong()
+        if (hintPathKey != key) {
+            val angle = Math.atan2((ty - fy).toDouble(), (tx - fx).toDouble())
+            val head = cell * 0.24f
+            hintPath.reset()
+            hintPath.moveTo(tx, ty)
+            hintPath.lineTo(
+                tx - head * Math.cos(angle - 0.5).toFloat(),
+                ty - head * Math.sin(angle - 0.5).toFloat()
+            )
+            hintPath.lineTo(
+                tx - head * Math.cos(angle + 0.5).toFloat(),
+                ty - head * Math.sin(angle + 0.5).toFloat()
+            )
+            hintPath.close()
+            hintPathKey = key
+        }
         paint.color = Color.argb(190, 90, 210, 168)
-        canvas.drawPath(p, paint)
+        canvas.drawPath(hintPath, paint)
         stroke.strokeCap = Paint.Cap.BUTT
-        postInvalidateOnAnimation()
     }
 
     private fun drawPieces(canvas: Canvas, st: GameState) {
