@@ -1,0 +1,505 @@
+package com.gambit.chess.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
+import com.gambit.chess.game.EMPTY
+import com.gambit.chess.game.GameState
+import com.gambit.chess.game.Mv
+import com.gambit.chess.game.colorOf
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sin
+
+class BoardView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+
+    var state: GameState? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var flipped = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var interactive = true
+        set(value) {
+            field = value
+            if (!value) {
+                selected = -1
+                targetMoves = emptyList()
+                dragging = false
+                dragSq = -1
+            }
+            invalidate()
+        }
+
+    var onMove: ((Int) -> Unit)? = null
+
+    private var cell = 0f
+    private var ox = 0f
+    private var oy = 0f
+    private var span = 0f
+
+    private var selected = -1
+    private var targetMoves: List<Int> = emptyList()
+    private var lastFrom = -1
+    private var lastTo = -1
+    private var hintFrom = -1
+    private var hintTo = -1
+    private var hintUntil = 0L
+
+    private var animating = false
+    private var animFrom = -1
+    private var animTo = -1
+    private var animStart = 0L
+    private var animDur = 175L
+
+    private var dragSq = -1
+    private var dragging = false
+    private var dragX = 0f
+    private var dragY = 0f
+    private var downX = 0f
+    private var downY = 0f
+
+    private var promoOptions: List<Int> = emptyList()
+    private val promoRects = ArrayList<RectF>()
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    private val boardPath = Path()
+    private val rect = RectF()
+
+    fun setLastMove(from: Int, to: Int) {
+        lastFrom = from
+        lastTo = to
+        invalidate()
+    }
+
+    fun clearLastMove() {
+        lastFrom = -1
+        lastTo = -1
+        invalidate()
+    }
+
+    fun showHint(move: Int, durationMs: Long = 2600L) {
+        hintFrom = Mv.from(move)
+        hintTo = Mv.to(move)
+        hintUntil = SystemClock.uptimeMillis() + durationMs
+        invalidate()
+    }
+
+    fun clearHint() {
+        hintFrom = -1
+        hintTo = -1
+        invalidate()
+    }
+
+    fun animateMove(from: Int, to: Int) {
+        animFrom = from
+        animTo = to
+        animStart = SystemClock.uptimeMillis()
+        animating = true
+        invalidate()
+    }
+
+    fun cancelAnimation() {
+        animating = false
+    }
+
+    private fun layoutGeometry() {
+        val pad = context.dp(4f)
+        val w = width - pad * 2
+        val h = height - pad * 2
+        span = min(w, h)
+        cell = span / 8f
+        ox = (width - span) / 2f
+        oy = (height - span) / 2f
+    }
+
+    private fun squareLeft(sq: Int): Float {
+        val f = sq and 7
+        return ox + (if (flipped) 7 - f else f) * cell
+    }
+
+    private fun squareTop(sq: Int): Float {
+        val r = sq shr 3
+        return oy + (if (flipped) r else 7 - r) * cell
+    }
+
+    private fun centerX(sq: Int): Float = squareLeft(sq) + cell / 2f
+    private fun centerY(sq: Int): Float = squareTop(sq) + cell / 2f
+
+    private fun squareAt(x: Float, y: Float): Int {
+        if (cell <= 0f) return -1
+        val fx = ((x - ox) / cell).toInt()
+        val fy = ((y - oy) / cell).toInt()
+        if (fx < 0 || fx > 7 || fy < 0 || fy > 7) return -1
+        val file = if (flipped) 7 - fx else fx
+        val rank = if (flipped) fy else 7 - fy
+        return rank * 8 + file
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val st = state ?: return
+        if (width == 0 || height == 0) return
+        layoutGeometry()
+
+        val corner = cell * 0.075f
+
+        paint.color = Color.argb(80, 0, 0, 0)
+        rect.set(ox + cell * 0.02f, oy + cell * 0.16f, ox + span, oy + span + cell * 0.16f)
+        canvas.drawRoundRect(rect, corner, corner, paint)
+
+        rect.set(ox, oy, ox + span, oy + span)
+        boardPath.reset()
+        boardPath.addRoundRect(rect, corner, corner, Path.Direction.CW)
+
+        canvas.save()
+        canvas.clipPath(boardPath)
+        drawSquares(canvas)
+        drawHighlights(canvas, st)
+        drawCoordinates(canvas)
+        drawSheen(canvas)
+        drawHint(canvas)
+        drawPieces(canvas, st)
+        canvas.restore()
+
+        rect.set(ox, oy, ox + span, oy + span)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = context.dp(1f)
+        stroke.color = Color.argb(48, 255, 255, 255)
+        canvas.drawRoundRect(rect, corner, corner, stroke)
+
+        if (promoOptions.isNotEmpty()) drawPromotion(canvas, st)
+
+        if (animating) {
+            val elapsed = (SystemClock.uptimeMillis() - animStart).toFloat()
+            val t = (elapsed / animDur).coerceIn(0f, 1f)
+            val e = 1f - (1f - t) * (1f - t) * (1f - t)
+            val piece = st.board[animTo]
+            if (piece != EMPTY) {
+                val fx = centerX(animFrom)
+                val fy = centerY(animFrom)
+                val tx = centerX(animTo)
+                val ty = centerY(animTo)
+                val pop = 1f + 0.05f * sin(t * Math.PI).toFloat()
+                PieceArt.draw(
+                    canvas, piece,
+                    fx + (tx - fx) * e,
+                    fy + (ty - fy) * e,
+                    cell * 0.94f * pop
+                )
+            }
+            if (t >= 1f) animating = false else postInvalidateOnAnimation()
+        }
+
+        if (dragging && dragSq >= 0) {
+            val piece = st.board[dragSq]
+            if (piece != EMPTY) {
+                paint.color = Color.argb(60, 0, 0, 0)
+                canvas.drawCircle(dragX, dragY + cell * 0.16f, cell * 0.34f, paint)
+                PieceArt.draw(canvas, piece, dragX, dragY, cell * 1.04f)
+            }
+        }
+    }
+
+    private fun drawSquares(canvas: Canvas) {
+        for (sq in 0..63) {
+            val light = ((sq shr 3) + (sq and 7)) % 2 == 1
+            paint.color = if (light) Palette.sqLight else Palette.sqDark
+            val l = squareLeft(sq)
+            val t = squareTop(sq)
+            canvas.drawRect(l, t, l + cell, t + cell, paint)
+        }
+    }
+
+    private fun drawHighlights(canvas: Canvas, st: GameState) {
+        if (lastFrom >= 0) {
+            paint.color = Color.argb(58, 242, 178, 74)
+            canvas.drawRect(squareLeft(lastFrom), squareTop(lastFrom), squareLeft(lastFrom) + cell, squareTop(lastFrom) + cell, paint)
+            canvas.drawRect(squareLeft(lastTo), squareTop(lastTo), squareLeft(lastTo) + cell, squareTop(lastTo) + cell, paint)
+        }
+
+        if (st.inCheck(st.side)) {
+            val ks = st.kingSquare(st.side)
+            val gx = centerX(ks)
+            val gy = centerY(ks)
+            val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+            glow.shader = RadialGradient(
+                gx, gy, cell * 0.72f,
+                intArrayOf(Color.argb(150, 238, 88, 60), Color.argb(0, 238, 88, 60)),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(gx, gy, cell * 0.72f, glow)
+        }
+
+        if (selected >= 0) {
+            val l = squareLeft(selected)
+            val t = squareTop(selected)
+            rect.set(l, t, l + cell, t + cell)
+            paint.color = Color.argb(70, 242, 178, 74)
+            canvas.drawRect(rect, paint)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = context.dp(2.4f)
+            stroke.color = Palette.accent
+            canvas.drawRect(l + context.dp(1.6f), t + context.dp(1.6f), l + cell - context.dp(1.6f), t + cell - context.dp(1.6f), stroke)
+        }
+
+        if (selected >= 0) {
+            for (m in targetMoves) {
+                val to = Mv.to(m)
+                val cx = centerX(to)
+                val cy = centerY(to)
+                val occupied = st.board[to] != EMPTY || Mv.flag(m) == Mv.EN_PASSANT
+                if (occupied) {
+                    stroke.style = Paint.Style.STROKE
+                    stroke.strokeWidth = cell * 0.075f
+                    stroke.color = Color.argb(210, 242, 178, 74)
+                    canvas.drawCircle(cx, cy, cell * 0.42f, stroke)
+                } else {
+                    paint.color = Color.argb(150, 30, 40, 34)
+                    canvas.drawCircle(cx, cy, cell * 0.13f, paint)
+                    paint.color = Color.argb(90, 242, 178, 74)
+                    canvas.drawCircle(cx, cy, cell * 0.095f, paint)
+                }
+            }
+        }
+    }
+
+    private fun drawCoordinates(canvas: Canvas) {
+        text.textSize = cell * 0.16f
+        for (fi in 0..7) {
+            val file = if (flipped) 7 - fi else fi
+            val light = (file and 1) == 1
+            text.color = if (light) Color.argb(120, 58, 62, 44) else Color.argb(110, 245, 240, 226)
+            val s = (('a'.code + file).toChar()).toString()
+            canvas.drawText(s, ox + fi * cell + cell * 0.075f, oy + 7 * cell + cell * 0.83f, text)
+        }
+        for (ri in 0..7) {
+            val rank = if (flipped) ri else 7 - ri
+            val leftFile = if (flipped) 7 else 0
+            val light = ((rank + leftFile) % 2) == 1
+            text.color = if (light) Color.argb(120, 58, 62, 44) else Color.argb(110, 245, 240, 226)
+            val s = (('1'.code + rank).toChar()).toString()
+            canvas.drawText(s, ox + cell * 0.075f, oy + ri * cell + cell * 0.24f, text)
+        }
+    }
+
+    private fun drawSheen(canvas: Canvas) {
+        paint.shader = LinearGradient(
+            ox, oy, ox + span * 0.9f, oy + span,
+            intArrayOf(Color.argb(16, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(10, 0, 0, 0)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + span, oy + span, paint)
+        paint.shader = null
+    }
+
+    private fun drawHint(canvas: Canvas) {
+        if (hintFrom < 0 || SystemClock.uptimeMillis() > hintUntil) return
+        val fx = centerX(hintFrom)
+        val fy = centerY(hintFrom)
+        val tx = centerX(hintTo)
+        val ty = centerY(hintTo)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = cell * 0.085f
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.color = Color.argb(190, 90, 210, 168)
+        canvas.drawLine(fx, fy, tx, ty, stroke)
+
+        val angle = Math.atan2((ty - fy).toDouble(), (tx - fx).toDouble())
+        val head = cell * 0.24f
+        val p = Path()
+        p.moveTo(tx, ty)
+        p.lineTo(
+            tx - head * Math.cos(angle - 0.5).toFloat(),
+            ty - head * Math.sin(angle - 0.5).toFloat()
+        )
+        p.lineTo(
+            tx - head * Math.cos(angle + 0.5).toFloat(),
+            ty - head * Math.sin(angle + 0.5).toFloat()
+        )
+        p.close()
+        paint.color = Color.argb(190, 90, 210, 168)
+        canvas.drawPath(p, paint)
+        stroke.strokeCap = Paint.Cap.BUTT
+        postInvalidateOnAnimation()
+    }
+
+    private fun drawPieces(canvas: Canvas, st: GameState) {
+        for (sq in 0..63) {
+            val piece = st.board[sq]
+            if (piece == EMPTY) continue
+            if (animating && sq == animTo) continue
+            if (dragging && sq == dragSq) continue
+            if (selected == sq && dragging) continue
+            PieceArt.draw(canvas, piece, centerX(sq), centerY(sq), cell * 0.96f)
+        }
+    }
+
+    private fun drawPromotion(canvas: Canvas, st: GameState) {
+        paint.color = Color.argb(175, 5, 9, 14)
+        canvas.drawRect(ox, oy, ox + span, oy + span, paint)
+
+        val pw = cell * 4.3f
+        val ph = cell * 1.2f
+        val px = ox + (span - pw) / 2f
+        val py = oy + (span - ph) / 2f
+        rect.set(px, py, px + pw, py + ph)
+
+        paint.color = Palette.cardHi
+        canvas.drawRoundRect(rect, ph * 0.3f, ph * 0.3f, paint)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = context.dp(1.4f)
+        stroke.color = Color.argb(140, 242, 178, 74)
+        canvas.drawRoundRect(rect, ph * 0.3f, ph * 0.3f, stroke)
+
+        promoRects.clear()
+        val step = pw / 4f
+        for (i in 0..3) {
+            val left = px + step * i
+            promoRects.add(RectF(left, py, left + step, py + ph))
+            val m = promoOptions.getOrNull(i) ?: continue
+            PieceArt.draw(canvas, Mv.promo(m) or st.side, left + step / 2f, py + ph / 2f, ph * 0.82f, 255, false)
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val st = state ?: return false
+        if (promoOptions.isNotEmpty()) return handlePromotion(event)
+        if (!interactive) return false
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                val sq = squareAt(event.x, event.y)
+                if (sq < 0) return true
+
+                if (selected >= 0) {
+                    val m = targetMoves.firstOrNull { Mv.to(it) == sq }
+                    if (m != null) {
+                        attemptMove(m, st)
+                        return true
+                    }
+                }
+
+                val piece = st.board[sq]
+                if (piece != EMPTY && colorOf(piece) == st.side) {
+                    selected = sq
+                    targetMoves = st.movesFrom(sq)
+                    dragSq = sq
+                    dragging = false
+                    dragX = event.x
+                    dragY = event.y
+                    invalidate()
+                } else {
+                    selected = -1
+                    targetMoves = emptyList()
+                    invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (dragSq >= 0) {
+                    dragX = event.x
+                    dragY = event.y
+                    if (!dragging && (abs(event.x - downX) > cell * 0.13f || abs(event.y - downY) > cell * 0.13f)) {
+                        dragging = true
+                    }
+                    if (dragging) invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (dragging && dragSq >= 0) {
+                    val sq = squareAt(event.x, event.y)
+                    val m = targetMoves.firstOrNull { Mv.to(it) == sq }
+                    if (m != null) {
+                        attemptMove(m, st)
+                    } else {
+                        dragging = false
+                        invalidate()
+                    }
+                }
+                dragSq = -1
+                dragging = false
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                dragSq = -1
+                dragging = false
+                invalidate()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun attemptMove(m: Int, st: GameState) {
+        val moves = targetMoves
+        if (Mv.promo(m) != 0) {
+            promoOptions = moves.filter { Mv.to(it) == Mv.to(m) }
+            selected = -1
+            targetMoves = emptyList()
+            dragSq = -1
+            dragging = false
+            invalidate()
+            return
+        }
+        commit(m)
+    }
+
+    private fun commit(m: Int) {
+        selected = -1
+        targetMoves = emptyList()
+        dragSq = -1
+        dragging = false
+        invalidate()
+        onMove?.invoke(m)
+    }
+
+    private fun handlePromotion(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) return true
+        for (i in promoRects.indices) {
+            if (promoRects[i].contains(event.x, event.y)) {
+                val m = promoOptions.getOrNull(i)
+                promoOptions = emptyList()
+                promoRects.clear()
+                invalidate()
+                if (m != null) commit(m)
+                return true
+            }
+        }
+        promoOptions = emptyList()
+        promoRects.clear()
+        invalidate()
+        return true
+    }
+}
