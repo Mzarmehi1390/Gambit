@@ -40,6 +40,7 @@ import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.CapturedRow
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.rounded
@@ -88,6 +89,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PieceArt.attach(this)
         window.setStatusBarColor(Palette.bg)
         window.setNavigationBarColor(Palette.bg)
         setContentView(buildUi())

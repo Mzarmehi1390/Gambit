@@ -5,13 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.RectF
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.View
+import com.gambit.chess.R
 import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.TYPE_VALUES
 import kotlin.math.min
@@ -140,74 +141,34 @@ class IconButton(
         const val HINT = 2
         const val FLIP = 3
         const val FLAG = 4
+        const val SETTINGS = 5
+
+        private fun iconRes(kind: Int): Int = when (kind) {
+            UNDO -> R.drawable.ic_undo
+            HINT -> R.drawable.ic_hint
+            FLIP -> R.drawable.ic_flip
+            FLAG -> R.drawable.ic_flag
+            SETTINGS -> R.drawable.ic_settings
+            else -> R.drawable.ic_new
+        }
     }
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val iconFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = tint
+    private val icon: Drawable? = run {
+        val d = context.getDrawable(iconRes(kind))?.mutate()
+        d?.setTint(tint)
+        d
     }
-    private val iconStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.1f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = tint
-    }
-    private val path = Path()
-    private val stroked = kind == UNDO || kind == HINT
+    private val bounds = Rect()
 
     init {
         isClickable = true
         isFocusable = true
-        buildPath()
     }
 
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
         invalidate()
-    }
-
-    private fun buildPath() {
-        when (kind) {
-            NEW -> {
-                path.addRoundRect(RectF(10.4f, 3.8f, 13.6f, 20.2f), 1.6f, 1.6f, Path.Direction.CW)
-                path.addRoundRect(RectF(3.8f, 10.4f, 20.2f, 13.6f), 1.6f, 1.6f, Path.Direction.CW)
-            }
-            UNDO -> {
-                path.addArc(RectF(4.5f, 4.5f, 19.5f, 19.5f), 130f, 265f)
-                path.moveTo(6.9f, 2.6f)
-                path.lineTo(3.2f, 8.2f)
-                path.lineTo(10.4f, 8.2f)
-                path.close()
-            }
-            HINT -> {
-                path.addCircle(12f, 9.4f, 5.4f, Path.Direction.CW)
-                path.moveTo(9.7f, 14.2f)
-                path.lineTo(9.7f, 17.4f)
-                path.moveTo(14.3f, 14.2f)
-                path.lineTo(14.3f, 17.4f)
-                path.moveTo(9.9f, 20.2f)
-                path.lineTo(14.1f, 20.2f)
-            }
-            FLIP -> {
-                path.moveTo(12f, 3.4f)
-                path.lineTo(16.6f, 10.4f)
-                path.lineTo(7.4f, 10.4f)
-                path.close()
-                path.moveTo(12f, 20.6f)
-                path.lineTo(7.4f, 13.6f)
-                path.lineTo(16.6f, 13.6f)
-                path.close()
-            }
-            FLAG -> {
-                path.addRoundRect(RectF(6.2f, 3f, 8.1f, 21f), 1f, 1f, Path.Direction.CW)
-                path.moveTo(8.1f, 4.2f)
-                path.lineTo(18.6f, 7.8f)
-                path.lineTo(8.1f, 11.4f)
-                path.close()
-            }
-        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -221,8 +182,6 @@ class IconButton(
             bg.color = Palette.accent
             bg.alpha = if (isPressed) 215 else 255
             canvas.drawCircle(cx, cy, r, bg)
-            iconFill.color = tint
-            iconStroke.color = tint
         } else {
             bg.color = if (isPressed) Palette.cardHi else Palette.card
             bg.alpha = 255
@@ -231,19 +190,19 @@ class IconButton(
             bg.strokeWidth = context.dp(1f)
             bg.color = if (isPressed) Palette.accent else Palette.line
             canvas.drawCircle(cx, cy, r - bg.strokeWidth / 2f, bg)
-            iconFill.color = tint
-            iconStroke.color = tint
         }
 
-        iconFill.alpha = (255 * a).toInt()
-        iconStroke.alpha = (255 * a).toInt()
-
-        val box = r * 1.06f
-        canvas.save()
-        canvas.translate(cx - box / 2f, cy - box / 2f)
-        canvas.scale(box / 24f, box / 24f)
-        if (stroked) canvas.drawPath(path, iconStroke) else canvas.drawPath(path, iconFill)
-        canvas.restore()
+        val d = icon ?: return
+        val box = (r * 1.12f).toInt()
+        bounds.set(
+            (cx - box / 2f).toInt(),
+            (cy - box / 2f).toInt(),
+            (cx + box / 2f).toInt(),
+            (cy + box / 2f).toInt()
+        )
+        d.setBounds(bounds)
+        d.alpha = (255 * a).toInt()
+        d.draw(canvas)
     }
 }
 
