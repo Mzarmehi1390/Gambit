@@ -97,6 +97,7 @@ class GameActivity : Activity() {
     private lateinit var board: BoardSurface
     private var glAvailable = false
     private var use3d = false
+    private var qualitySetting = ""
     private lateinit var modeButton: IconButton
 
     private lateinit var statusText: TextView
@@ -175,6 +176,7 @@ class GameActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        rebuildBoardForQuality()
         applyBoardStyle()
         board.refresh()
         board3d?.onResume()
@@ -461,13 +463,14 @@ class GameActivity : Activity() {
      */
     private fun applyBoard() {
         if (use3d && glAvailable) {
-            val view = board3d ?: GlBoardView(this).also { created ->
+            val view = board3d ?: GlBoardView(this, GlSupport.quality(this, store.quality)).also { created ->
                 created.onMove = { move -> onBoardMove(move) }
                 boardHost.addView(
                     created,
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 )
                 board3d = created
+                qualitySetting = store.quality
             }
             view.visibility = View.VISIBLE
             board2d.visibility = View.GONE
@@ -480,6 +483,21 @@ class GameActivity : Activity() {
         modeButton.setTint(if (use3d && glAvailable) Palette.accent else Palette.text)
         rebindBoard()
         refreshUi()
+    }
+
+    /**
+     * The quality setting can be changed in the Themes screen. When it differs from the
+     * one the 3D view was built with, the view is rebuilt: the game, the clocks and the
+     * engine are not touched, they only live in the activity.
+     */
+    private fun rebuildBoardForQuality() {
+        if (!use3d || !glAvailable) return
+        val view = board3d ?: return
+        if (qualitySetting == store.quality) return
+        view.onPause()
+        boardHost.removeView(view)
+        board3d = null
+        applyBoard()
     }
 
     /** Replays the current state onto whichever board is showing. */

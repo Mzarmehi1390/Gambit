@@ -4,6 +4,7 @@ import android.content.Context
 import com.gambit.chess.game.Difficulty
 import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.WHITE
+import com.gambit.chess.gl.QualityRules
 import com.gambit.chess.ui.Material
 import java.util.Calendar
 
@@ -116,6 +117,14 @@ class GameStore(context: Context) {
         get() = prefs.getInt(KEY_PIECE_MATERIAL, Material.IVORY.ordinal)
         set(value) = prefs.edit().putInt(KEY_PIECE_MATERIAL, value).apply()
 
+    /**
+     * The graphics quality setting: "auto", or the key of one of the quality profiles.
+     * "auto" lets the device decide from its GPU, cores and screen.
+     */
+    var quality: String
+        get() = prefs.getString(KEY_QUALITY, QualityRules.AUTO) ?: QualityRules.AUTO
+        set(value) = prefs.edit().putString(KEY_QUALITY, value).apply()
+
     var timeControlKey: String
         get() = prefs.getString(KEY_TIME_CONTROL, TimeControl.BLITZ.key) ?: TimeControl.BLITZ.key
         set(value) = prefs.edit().putString(KEY_TIME_CONTROL, value).apply()
@@ -148,6 +157,7 @@ class GameStore(context: Context) {
         private const val KEY_BOARD_3D = "board_3d"
         private const val KEY_BOARD_MATERIAL = "board_material"
         private const val KEY_PIECE_MATERIAL = "piece_material"
+        private const val KEY_QUALITY = "quality"
         private const val KEY_TIME_CONTROL = "time_control"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"

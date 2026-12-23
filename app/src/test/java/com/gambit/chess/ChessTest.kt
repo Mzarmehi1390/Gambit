@@ -28,9 +28,12 @@ import com.gambit.chess.game.Verdict
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.san
 import com.gambit.chess.gl.BoardGeometry
+import com.gambit.chess.gl.FrameBudget
 import com.gambit.chess.gl.MeshData
 import com.gambit.chess.gl.Motion
 import com.gambit.chess.gl.Pieces
+import com.gambit.chess.gl.Quality
+import com.gambit.chess.gl.QualityRules
 import com.gambit.chess.ui.Material
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -931,5 +934,100 @@ class MotionTest {
         assertEquals(1f - Motion.CAPTURE_DROP, Motion.captureScale(1f), 0.0001f)
         assertTrue(Motion.captureScale(0.5f) < 1f)
         assertTrue(Motion.DRAG_LIFT > 0f && Motion.DRAG_LIFT < Motion.LIFT)
+    }
+}
+
+class QualityTest {
+
+    @Test
+    fun theThreeProfilesLowerEveryCost() {
+        assertEquals(3, Quality.ALL.size)
+        val high = Quality.HIGH
+        val balanced = Quality.BALANCED
+        val performance = Quality.PERFORMANCE
+
+        assertTrue("high renders the most pixels", high.renderScale > balanced.renderScale)
+        assertTrue("performance renders the fewest pixels", balanced.renderScale > performance.renderScale)
+        assertTrue("only high keeps anti-aliasing", high.antialias && !balanced.antialias && !performance.antialias)
+        assertTrue("shadows go away at the bottom", high.shadows > balanced.shadows && balanced.shadows > performance.shadows)
+        assertEquals(0, performance.shadows)
+        assertEquals(setOf("high", "balanced", "performance"), Quality.ALL.map { it.key }.toSet())
+
+        for (q in Quality.ALL) {
+            assertTrue(q.title.isNotEmpty())
+            assertTrue(q.note.isNotEmpty())
+            assertTrue(q.resolutionScale > 0f && q.resolutionScale <= 1f)
+            assertTrue(q.renderScale > 0f)
+        }
+    }
+
+    @Test
+    fun theDeviceDecidesWhenTheSettingSaysAuto() {
+        // An old GPU: only OpenGL ES 2.0.
+        assertEquals(Quality.PERFORMANCE, QualityRules.pick(2.0f, 8, 2_000_000))
+        // Few cores: even with a new GPU there is not enough CPU for the top profile.
+        assertEquals(Quality.PERFORMANCE, QualityRules.pick(3.2f, 4, 2_000_000))
+        // A modern phone: ES 3.2, eight cores, a 1080p screen.
+        assertEquals(Quality.HIGH, QualityRules.pick(3.2f, 8, 2_500_000))
+        // A very large screen pulls the same phone back one notch.
+        assertEquals(Quality.BALANCED, QualityRules.pick(3.2f, 8, 9_000_000))
+        // ES 3.0 sits in the middle.
+        assertEquals(Quality.BALANCED, QualityRules.pick(3.0f, 8, 2_500_000))
+    }
+
+    @Test
+    fun theSettingWinsOverTheDevice() {
+        assertEquals(Quality.HIGH, QualityRules.resolve("high", 2.0f, 2, 9_000_000))
+        assertEquals(Quality.PERFORMANCE, QualityRules.resolve("performance", 3.2f, 8, 2_500_000))
+        assertEquals(
+            QualityRules.pick(3.2f, 8, 2_500_000),
+            QualityRules.resolve(QualityRules.AUTO, 3.2f, 8, 2_500_000)
+        )
+        assertEquals(
+            QualityRules.pick(3.2f, 8, 2_500_000),
+            QualityRules.resolve(null, 3.2f, 8, 2_500_000)
+        )
+        assertEquals(
+            QualityRules.pick(3.2f, 8, 2_500_000),
+            QualityRules.resolve("nonsense", 3.2f, 8, 2_500_000)
+        )
+    }
+
+    @Test
+    fun aProfileNeverStepsDownPastPerformance() {
+        assertEquals(Quality.BALANCED, QualityRules.stepDown(Quality.HIGH))
+        assertEquals(Quality.PERFORMANCE, QualityRules.stepDown(Quality.BALANCED))
+        assertTrue(QualityRules.stepDown(Quality.PERFORMANCE) == null)
+    }
+
+    @Test
+    fun theVersionStringIsReadSafely() {
+        assertEquals(3.2f, QualityRules.parseVersion("3.2"), 0.0001f)
+        assertEquals(2.0f, QualityRules.parseVersion("2.0"), 0.0001f)
+        assertEquals(3.0f, QualityRules.parseVersion("3"), 0.0001f)
+        assertEquals(2.0f, QualityRules.parseVersion(null), 0.0001f)
+        assertEquals(2.0f, QualityRules.parseVersion(""), 0.0001f)
+        assertEquals(2.0f, QualityRules.parseVersion("junk"), 0.0001f)
+    }
+
+    @Test
+    fun theBudgetOnlyReportsAfterAWholeWindow() {
+        val budget = FrameBudget(20f, window = 4)
+        assertFalse(budget.add(30f))
+        assertFalse(budget.add(30f))
+        assertFalse(budget.add(30f))
+        assertTrue("four slow frames in a row are a slow profile", budget.add(30f))
+        assertFalse("the window starts again after a report", budget.add(30f))
+
+        val fast = FrameBudget(20f, window = 4)
+        repeat(16) { assertFalse(fast.add(8f)) }
+
+        val mixed = FrameBudget(20f, window = 4)
+        mixed.add(10f)
+        mixed.add(50f)
+        mixed.add(10f)
+        assertFalse("the average of the window decides, not one slow frame", mixed.add(10f))
+        mixed.reset()
+        assertFalse(mixed.add(50f))
     }
 }

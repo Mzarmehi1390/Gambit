@@ -122,7 +122,10 @@ internal object Camera3D {
  * legal move; the selection, the last move, check and the legal targets are painted onto
  * the board surface itself.
  */
-class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
+class GlBoardView @JvmOverloads constructor(
+    context: Context,
+    startQuality: Quality = Quality.BALANCED
+) : GLSurfaceView(context), BoardSurface {
 
     companion object {
         const val PROMO_SPACING = 0.44f
@@ -133,6 +136,11 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         const val MOVE_MS = 220L
         const val FADE_MS = 170L
     }
+
+    /** The profile the renderer runs at: resolution, shadows and anti-aliasing. */
+    @Volatile
+    internal var quality: Quality = startQuality
+        private set
 
     private var gameState: GameState? = null
     private var themeValue: BoardTheme = BoardThemes.ALL[0]
@@ -356,6 +364,24 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
 
     override fun refresh() {
         publish()
+    }
+
+    /** Steps one profile down when frames keep running slow. The setting is not touched. */
+    internal fun stepDownQuality() {
+        val next = QualityRules.stepDown(quality) ?: return
+        quality = next
+        requestRender()
+    }
+
+    /** The board is not on screen: the renderer lets go of its programs and buffers. */
+    override fun onPause() {
+        queueEvent { renderer.release() }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        requestRender()
     }
 
     // ---------------------------------------------------------------- scene
@@ -786,6 +812,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var surfaceW = 1
     private var surfaceH = 1
 
+    /** True while the program and the meshes are alive; false after a release. */
+    private var loaded = false
+
     private var program = 0
     private var aPos = 0
     private var aNormal = 0
@@ -811,6 +840,24 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private val pieceMeshes = arrayOfNulls<GlMesh>(7)
     private var discMesh: GlMesh? = null
     private var ringMesh: GlMesh? = null
+    private var shadowMesh: GlMesh? = null
+
+    /** Offscreen target, used when the profile renders above or below the screen size. */
+    private var fboId = 0
+    private var fboTexture = 0
+    private var fboDepth = 0
+    private var fboW = 0
+    private var fboH = 0
+
+    private var blitProgram = 0
+    private var blitPos = 0
+    private var blitColor = 0
+    private var blitTex = 0
+    private var blitQuad: FloatBuffer? = null
+
+    private val budget = FrameBudget(QualityRules.BUDGET_MS)
+    private var lastFrameNs = 0L
+    private var continuous = false
 
     private var builtVersion = -1
 
@@ -820,6 +867,13 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private val model = FloatArray(16)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        loaded = false
+        load()
+    }
+
+    /** Builds the program and every mesh the board draws; runs again after a release. */
+    private fun load() {
+        if (loaded) return
         program = GlProgram.build(VERTEX_SHADER, FRAGMENT_SHADER)
         aPos = GLES20.glGetAttribLocation(program, "aPos")
         aNormal = GLES20.glGetAttribLocation(program, "aNormal")
@@ -846,8 +900,137 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         frameMesh = GlMesh(BoardGeometry.frame(FRAME_COLOR))
         discMesh = GlMesh(BoardGeometry.disc(0.145f, MARK_COLOR))
         ringMesh = GlMesh(BoardGeometry.ring(0.335f, 0.405f, RING_COLOR))
+        shadowMesh = GlMesh(BoardGeometry.disc(0.5f, 0xFF000000.toInt()))
         for (type in 1..6) pieceMeshes[type] = GlMesh(Pieces.build(type))
+
+        blitProgram = GlProgram.build(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
+        blitPos = GLES20.glGetAttribLocation(blitProgram, "aPos")
+        blitColor = GLES20.glGetAttribLocation(blitProgram, "aColor")
+        blitTex = GLES20.glGetUniformLocation(blitProgram, "uTex")
+        blitQuad = buildBlitQuad()
+
         builtVersion = -1
+        loaded = true
+    }
+
+    /** Drops every buffer and program: the board is not on screen. */
+    fun release() {
+        if (!loaded) return
+        deleteTarget()
+        if (program != 0) GLES20.glDeleteProgram(program)
+        if (blitProgram != 0) GLES20.glDeleteProgram(blitProgram)
+        program = 0
+        blitProgram = 0
+        boardMesh = null
+        frameMesh = null
+        discMesh = null
+        ringMesh = null
+        shadowMesh = null
+        blitQuad = null
+        for (i in pieceMeshes.indices) pieceMeshes[i] = null
+        builtVersion = -1
+        loaded = false
+    }
+
+    private fun buildBlitQuad(): FloatBuffer {
+        // Two triangles as a strip: position in clip space, the texture coordinate rides
+        // in the colour attribute so the same vertex layout works for the blit.
+        val data = floatArrayOf(
+            -1f, -1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 1f,
+            1f, -1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 1f,
+            -1f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 1f,
+            1f, 1f, 0f, 0f, 0f, 0f, 1f, 1f, 0f, 1f
+        )
+        return ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+            put(data)
+            position(0)
+        }
+    }
+
+    /** Makes sure the offscreen target matches [width] x [height]; false when it cannot. */
+    private fun ensureTarget(width: Int, height: Int): Boolean {
+        if (fboId != 0 && fboW == width && fboH == height) return true
+        deleteTarget()
+
+        val texture = IntArray(1)
+        GLES20.glGenTextures(1, texture, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture[0])
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null
+        )
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        val depth = IntArray(1)
+        GLES20.glGenRenderbuffers(1, depth, 0)
+        GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, depth[0])
+        GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES20.GL_DEPTH_COMPONENT16, width, height)
+
+        val framebuffer = IntArray(1)
+        GLES20.glGenFramebuffers(1, framebuffer, 0)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer[0])
+        GLES20.glFramebufferTexture2D(
+            GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+            GLES20.GL_TEXTURE_2D, texture[0], 0
+        )
+        GLES20.glFramebufferRenderbuffer(
+            GLES20.GL_FRAMEBUFFER, GLES20.GL_DEPTH_ATTACHMENT,
+            GLES20.GL_RENDERBUFFER, depth[0]
+        )
+
+        val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+            GLES20.glDeleteFramebuffers(1, framebuffer, 0)
+            GLES20.glDeleteRenderbuffers(1, depth, 0)
+            GLES20.glDeleteTextures(1, texture, 0)
+            fboId = 0
+            return false
+        }
+
+        fboId = framebuffer[0]
+        fboTexture = texture[0]
+        fboDepth = depth[0]
+        fboW = width
+        fboH = height
+        return true
+    }
+
+    private fun deleteTarget() {
+        if (fboId != 0) GLES20.glDeleteFramebuffers(1, intArrayOf(fboId), 0)
+        if (fboDepth != 0) GLES20.glDeleteRenderbuffers(1, intArrayOf(fboDepth), 0)
+        if (fboTexture != 0) GLES20.glDeleteTextures(1, intArrayOf(fboTexture), 0)
+        fboId = 0
+        fboTexture = 0
+        fboDepth = 0
+        fboW = 0
+        fboH = 0
+    }
+
+    /** Draws the offscreen picture over the whole screen, scaled down by the filter. */
+    private fun blit() {
+        val quad = blitQuad ?: return
+        if (blitProgram == 0) return
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+        GLES20.glUseProgram(blitProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTexture)
+        GLES20.glUniform1i(blitTex, 0)
+        GLES20.glEnableVertexAttribArray(blitPos)
+        GLES20.glEnableVertexAttribArray(blitColor)
+        val stride = MeshData.FLOATS * 4
+        quad.position(0)
+        GLES20.glVertexAttribPointer(blitPos, 3, GLES20.GL_FLOAT, false, stride, quad)
+        quad.position(6)
+        GLES20.glVertexAttribPointer(blitColor, 4, GLES20.GL_FLOAT, false, stride, quad)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(blitPos)
+        GLES20.glDisableVertexAttribArray(blitColor)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -856,11 +1039,23 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        GLES20.glViewport(0, 0, surfaceW, surfaceH)
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-
+        if (!loaded) load()
         val snapshot = view.frame ?: return
         if (program == 0) return
+
+        // Frame time only counts while the board is drawing continuously, during a move or
+        // a drag: between those bursts the gap since the last frame says nothing.
+        val nowNs = System.nanoTime()
+        if (continuous && lastFrameNs != 0L) {
+            val frameMs = (nowNs - lastFrameNs) / 1_000_000f
+            if (budget.add(frameMs)) {
+                budget.reset()
+                view.stepDownQuality()
+            }
+        } else {
+            budget.reset()
+        }
+        lastFrameNs = nowNs
 
         val aspect = surfaceW.toFloat() / surfaceH.toFloat()
         Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
@@ -868,6 +1063,35 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         Matrix.multiplyMM(viewProjection, 0, projection, 0, viewMatrix, 0)
         val eye = Camera3D.eye(aspect, view.cameraAzimuth, view.cameraPitch, view.cameraZoom)
 
+        // A profile that renders above or below the screen size goes through the target:
+        // larger for anti-aliasing, smaller to fill fewer pixels.
+        val scale = view.quality.renderScale
+        val offscreen = scale > 1.02f || scale < 0.98f
+        var drawnOffscreen = false
+        if (offscreen) {
+            val tw = (surfaceW * scale).toInt().coerceAtLeast(1)
+            val th = (surfaceH * scale).toInt().coerceAtLeast(1)
+            if (ensureTarget(tw, th)) {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboId)
+                GLES20.glViewport(0, 0, tw, th)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+                drawScene(snapshot, eye)
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+                GLES20.glViewport(0, 0, surfaceW, surfaceH)
+                blit()
+                drawnOffscreen = true
+            }
+        }
+        if (!drawnOffscreen) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, surfaceW, surfaceH)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            drawScene(snapshot, eye)
+        }
+    }
+
+    /** Draws the board, its markers, the shadows and every piece into the current target. */
+    private fun drawScene(snapshot: BoardFrame, eye: FloatArray) {
         GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(aPos)
         GLES20.glEnableVertexAttribArray(aNormal)
@@ -928,6 +1152,29 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         for (square in snapshot.captures) {
             place(BoardGeometry.squareX(square), 0.006f, BoardGeometry.squareZ(square), 0f, 1f)
             ringMesh?.draw(aPos, aNormal, aColor)
+        }
+
+        // Contact shadows under the pieces: soft, and only on the profiles that ask for them.
+        val shadows = view.quality.shadows
+        if (shadows > 0) {
+            GLES20.glUniform1i(uMaterial, -2)
+            GLES20.glUniform1f(uGrain, 0f)
+            GLES20.glUniform1f(uSpecular, 0f)
+            GLES20.glUniform1f(uShininess, 8f)
+            GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+            for (square in 0..63) {
+                if (snapshot.squares[square] == EMPTY) continue
+                val x = BoardGeometry.squareX(square)
+                val z = BoardGeometry.squareZ(square)
+                if (shadows >= 2) {
+                    place(x, 0.004f, z, 0f, 1.15f)
+                    GLES20.glUniform1f(uAlpha, 0.34f)
+                    shadowMesh?.draw(aPos, aNormal, aColor)
+                }
+                place(x, 0.004f, z, 0f, 0.82f)
+                GLES20.glUniform1f(uAlpha, 0.5f)
+                shadowMesh?.draw(aPos, aNormal, aColor)
+            }
         }
 
         // Pieces: the finish of the piece material, on the light and on the dark side.
@@ -1005,7 +1252,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             }
         }
 
-        if (anim != null && (flight < 1f || fade < 1f)) {
+        continuous = anim != null && (flight < 1f || fade < 1f)
+        if (continuous) {
             view.requestRender()
         }
     }
@@ -1129,6 +1377,13 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             }
 
             void main() {
+                if (uMaterial == -2) {
+                    // A contact shadow: black, fading out from the middle of its disc.
+                    float r = clamp(length(vPos.xz) * 2.0, 0.0, 1.0);
+                    float a = 1.0 - r;
+                    gl_FragColor = vec4(0.0, 0.0, 0.0, a * a * uAlpha);
+                    return;
+                }
                 vec3 n = normalize(vNormal);
                 vec3 l = normalize(uLightDir);
                 vec3 v = normalize(uEye - vWorld);
@@ -1140,6 +1395,25 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
                 vec3 color = base * (uAmbient + uLightColor * (diff + fill)) + uLightColor * spec + base * rim;
                 gl_FragColor = vec4(color, vColor.a * uAlpha);
+            }
+        """
+
+        const val BLIT_VERTEX_SHADER = """
+            attribute vec3 aPos;
+            attribute vec4 aColor;
+            varying vec2 vUv;
+            void main() {
+                vUv = aColor.xy;
+                gl_Position = vec4(aPos.x, aPos.y, 0.0, 1.0);
+            }
+        """
+
+        const val BLIT_FRAGMENT_SHADER = """
+            precision mediump float;
+            uniform sampler2D uTex;
+            varying vec2 vUv;
+            void main() {
+                gl_FragColor = texture2D(uTex, vUv);
             }
         """
     }

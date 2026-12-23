@@ -6,12 +6,16 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.game.GameState
 import com.gambit.chess.gl.GlBoardView
 import com.gambit.chess.gl.GlSupport
+import com.gambit.chess.gl.Quality
+import com.gambit.chess.gl.QualityRules
 import com.gambit.chess.ui.BoardTheme
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
@@ -38,11 +42,19 @@ class ThemesActivity : Activity() {
 
     private lateinit var store: GameStore
 
+    private lateinit var previewHost: FrameLayout
     private var preview2d: BoardView? = null
     private var preview3d: GlBoardView? = null
+    private var previewNote: TextView? = null
+    private var previewQuality: String = ""
 
     private val boardRows = ArrayList<View>()
     private val pieceRows = ArrayList<View>()
+
+    private companion object {
+        val QUALITY_LABELS = listOf("Auto", "High", "Balanced", "Performance")
+        val QUALITY_KEYS = listOf(QualityRules.AUTO) + Quality.ALL.map { it.key }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +68,9 @@ class ThemesActivity : Activity() {
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
         column.addView(topBar("Themes") { finish() })
-        column.addView(buildPreview(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
+        previewHost = FrameLayout(this)
+        column.addView(previewHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
+        showPreview()
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -97,8 +111,51 @@ class ThemesActivity : Activity() {
             applyStyle()
         })
 
+        content.addView(sectionLabel("GRAPHICS"))
+        val qualityRow = ChipRow(this, QUALITY_LABELS) { index ->
+            store.quality = QUALITY_KEYS[index]
+            applyQuality()
+        }
+        qualityRow.textSize = 10.5f
+        qualityRow.index = QUALITY_KEYS.indexOf(store.quality).coerceAtLeast(0)
+        content.addView(qualityRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        previewNote = label(previewText(), 10f, Palette.textDim, "sans-serif", 0.01f).apply {
+            setPadding(0, dpi(8f), 0, 0)
+            setLineSpacing(dpi(2f).toFloat(), 1f)
+        }
+        content.addView(previewNote)
+
         setContentView(screenRoot(column))
         paintSelection()
+    }
+
+    /** Builds the live preview and puts it in its host, replacing an older one. */
+    private fun showPreview() {
+        preview3d?.onPause()
+        previewHost.removeAllViews()
+        preview2d = null
+        preview3d = null
+        previewQuality = store.quality
+        previewHost.addView(
+            buildPreview(),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        previewNote?.text = previewText()
+    }
+
+    /** The sentence under the quality row: what the chosen profile does on this device. */
+    private fun previewText(): String {
+        val resolved = GlSupport.quality(this, store.quality)
+        return if (store.quality == QualityRules.AUTO) {
+            "Auto picks ${resolved.title} on this device — ${resolved.note.lowercase()}."
+        } else {
+            "${resolved.title} — ${resolved.note.lowercase()}."
+        }
+    }
+
+    private fun applyQuality() {
+        previewNote?.text = previewText()
+        if (previewQuality != store.quality) showPreview()
     }
 
     /** The live preview: the 3D board where the device can draw it, the 2D board otherwise. */
@@ -113,7 +170,7 @@ class ThemesActivity : Activity() {
             preview2d = view
             return view
         }
-        val view = GlBoardView(this).apply {
+        val view = GlBoardView(this, GlSupport.quality(this, store.quality)).apply {
             theme = BoardThemes.byIndex(store.boardTheme)
             boardMaterial = Material.byIndex(store.boardMaterial)
             pieceMaterial = Material.byIndex(store.pieceMaterial)
