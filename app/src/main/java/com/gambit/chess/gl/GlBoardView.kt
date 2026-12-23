@@ -605,6 +605,12 @@ class GlBoardView @JvmOverloads constructor(
         requestRender()
     }
 
+    /** Turns the camera around the board: the home screen spins the board behind its title. */
+    fun setAzimuth(azimuthDeg: Float) {
+        cameraAzimuth = azimuthDeg % 360f
+        requestRender()
+    }
+
     override fun performClick(): Boolean {
         super.performClick()
         return true

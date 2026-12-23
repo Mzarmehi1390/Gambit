@@ -35,10 +35,10 @@ optical size stay consistent.
   unrotated at the same position.
 - Licence: CC BY-SA 3.0. https://creativecommons.org/licenses/by-sa/3.0/
 
-The piece artwork stays under CC BY-SA 3.0 and is attributed here and in the app's about
-sheet; the surrounding application code is not a derivative of it.
+The piece artwork stays under CC BY-SA 3.0 and is attributed here and in the app's
+Settings screen; the surrounding application code is not a derivative of it.
 
-The Themes screen offers two renderings of this one set: *Classic* draws the files as
+The Settings screen offers two renderings of this one set: *Classic* draws the files as
 they are, *Soft* applies a colour matrix (a contrast lift) when the piece is rasterised.
 No shape is redrawn or replaced.
 

@@ -38,8 +38,9 @@ import com.gambit.chess.ui.topBar
 
 /**
  * Settings: the board palettes, the piece sets and the five finishes the board and the
- * pieces can be made of, the graphics quality and the sound, vibration and coordinates
- * switches. Every choice is previewed live, stored and applied at once.
+ * pieces can be made of, the graphics quality, the sound, vibration and coordinates
+ * switches and the about and licence notes. Every choice is previewed live, stored and
+ * applied at once.
  */
 class SettingsActivity : Activity() {
 
@@ -189,6 +190,26 @@ class SettingsActivity : Activity() {
             ).apply {
                 setPadding(0, dpi(8f), 0, 0)
                 setLineSpacing(dpi(2f).toFloat(), 1f)
+            }
+        )
+
+        content.addView(sectionLabel("ABOUT"))
+        content.addView(
+            label(
+                "A complete chess game: alpha-beta engine with quiescence search in three " +
+                    "strengths, full rules, clocks, game review with move classification, daily " +
+                    "tactics, a 2D and a 3D board and a local library.\n\n" +
+                    "Gambit 1.0 · works offline · no account, no ads, no tracking.\n\n" +
+                    "Pieces — Cburnett Staunton set, CC BY-SA 3.0.\n" +
+                    "Icons — Lucide, ISC.\n" +
+                    "Both converted from their official SVG sources.",
+                10f,
+                Palette.textDim,
+                "sans-serif",
+                0.01f
+            ).apply {
+                setLineSpacing(dpi(2.5f).toFloat(), 1f)
+                setPadding(0, 0, 0, dpi(8f))
             }
         )
 

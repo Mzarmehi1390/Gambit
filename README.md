@@ -9,13 +9,13 @@ sound and graphics.
 
 | Screen | What it does |
 |---|---|
-| **Home** | Stats, the way into the game, the daily puzzle, the library and settings |
+| **Home** | One bold start screen: the 3D board with a giant knight turning behind the title, a large Play button, quiet entries for Puzzles and Library, and Settings in the corner |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, pause, move strip, hint, undo, flip, resign, result card |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN |
-| **Settings** | Three board palettes, two piece renderings and five finishes, quality, coordinates, sound and vibration switches, live preview |
+| **Settings** | Three board palettes, two piece renderings and five finishes, quality, coordinates, sound and vibration switches, live preview, about and licences |
 
 ## What's inside
 

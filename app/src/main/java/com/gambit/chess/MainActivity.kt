@@ -1,315 +1,538 @@
 package com.gambit.chess
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.gambit.chess.data.GameStore
+import com.gambit.chess.data.localEpochDay
+import com.gambit.chess.game.GameState
+import com.gambit.chess.game.KNIGHT
+import com.gambit.chess.game.WHITE
+import com.gambit.chess.gl.GlBoardView
+import com.gambit.chess.gl.GlSupport
+import com.gambit.chess.gl.QualityRules
+import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.BoardThemes
+import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
-import com.gambit.chess.ui.card
+import com.gambit.chess.ui.dp
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.iconView
 import com.gambit.chess.ui.label
-import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
-import com.gambit.chess.ui.rounded
-import com.gambit.chess.ui.screenRoot
-import com.gambit.chess.ui.scrollColumn
-import com.gambit.chess.ui.sectionLabel
 import com.gambit.chess.ui.title
-import com.gambit.chess.data.localEpochDay
+import kotlin.math.max
+import kotlin.math.min
 
 /**
- * The home screen: the way into the game. One big Play card, the daily puzzle, the
- * saved-game library and the settings each have their own page.
+ * The home screen: one bold start screen. The 3D board turns slowly behind a giant knight
+ * and the wordmark, one large Play button brings the player to the game, and the daily
+ * puzzle and the library sit quietly underneath. Settings is in the top corner.
  */
 class MainActivity : Activity() {
 
     private lateinit var store: GameStore
-    private lateinit var statsRow: LinearLayout
+
+    private lateinit var heroHost: FrameLayout
+    private lateinit var stage: StageView
+    private lateinit var heroPiece: HeroPieceView
+    private lateinit var puzzleCaption: TextView
+
+    private var hero3d: GlBoardView? = null
+    private var hero2d: BoardView? = null
+    private var heroQualityKey: String = ""
+
+    private var orbit: ValueAnimator? = null
+    private var pieceFloat: ObjectAnimator? = null
+    private var pieceTilt: ObjectAnimator? = null
+
+    private var heroHeight = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prepareWindow()
         store = GameStore(this)
+        Haptics.enabled = store.haptics
         PieceArt.style = store.pieceStyle
         PieceArt.material = Material.byIndex(store.pieceMaterial)
 
-        val (scroll, column) = scrollColumn(18f)
-        column.setPadding(column.paddingLeft, dpi(14f), column.paddingRight, column.paddingBottom)
+        val metrics = resources.displayMetrics
+        heroHeight = min((metrics.heightPixels * 0.64f).toInt(), dpi(600f)).coerceAtLeast(dpi(360f))
 
-        column.addView(buildHeader())
-        column.addView(buildHero(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(178f)))
+        val root = FrameLayout(this).apply { setBackgroundColor(Palette.bg) }
 
-        statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        column.addView(statsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(74f)).also { it.topMargin = dpi(12f) })
+        heroHost = FrameLayout(this)
+        root.addView(heroHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroHeight, Gravity.TOP))
+        buildHero()
 
-        column.addView(sectionLabel("EXPLORE"))
-        column.addView(buildGrid())
+        // A plain curtain over the board fades away once the screen opens.
+        val curtain = View(this).apply { setBackgroundColor(Palette.bg) }
+        root.addView(curtain, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heroHeight, Gravity.TOP))
 
-        column.addView(sectionLabel("ABOUT"))
-        column.addView(buildFooter())
+        stage = StageView(this).apply { heroCut = heroHeight }
+        root.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        setContentView(screenRoot(scroll))
+        val pieceSize = min(dpi(188f), (metrics.widthPixels * 0.48f).toInt())
+        heroPiece = HeroPieceView(this)
+        root.addView(
+            heroPiece,
+            FrameLayout.LayoutParams(pieceSize, pieceSize, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also {
+                it.topMargin = (heroHeight * 0.42f - pieceSize / 2f).toInt().coerceAtLeast(dpi(30f))
+            }
+        )
+
+        val settings = IconButton(this, R.drawable.ic_settings, Palette.text).apply {
+            contentDescription = "Settings"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
+        root.addView(
+            settings,
+            FrameLayout.LayoutParams(dpi(44f), dpi(44f), Gravity.TOP or Gravity.END).also {
+                it.topMargin = dpi(10f)
+                it.rightMargin = dpi(16f)
+            }
+        )
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dpi(14f))
+        }
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // The spacer drops the wordmark and the controls to the lower half of the screen.
+        content.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(24f), 0, dpi(24f), 0)
+        }
+        val wordmark = title("GAMBIT", 50f, Palette.text, 0.15f)
+        titleBox.addView(wordmark)
+        val tagline = label("CHESS · TRAIN · PLAY", 9f, Palette.accent, "sans-serif-medium", 0.34f).apply {
+            setPadding(0, dpi(6f), 0, 0)
+        }
+        titleBox.addView(tagline)
+        content.addView(titleBox)
+
+        val play = TextView(this).apply {
+            text = "PLAY"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            letterSpacing = 0.20f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(Palette.bg)
+            background = playBackground()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Play"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)) }
+        }
+        content.addView(
+            play,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(64f)).also {
+                it.setMargins(dpi(24f), dpi(22f), dpi(24f), 0)
+            }
+        )
+
+        val entries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        puzzleCaption = label(puzzleLine(store.puzzleState().activeStreak(localEpochDay())), 10.5f, Palette.textDim, "sans-serif", 0.01f)
+        val puzzles = quietEntry(R.drawable.ic_puzzle, Palette.accent, "Puzzles", puzzleCaption) {
+            startActivity(Intent(this@MainActivity, PuzzlesActivity::class.java))
+        }
+        val library = quietEntry(
+            R.drawable.ic_save,
+            Palette.mint,
+            "Library",
+            label("Saved and finished games", 10.5f, Palette.textDim, "sans-serif", 0.01f)
+        ) {
+            startActivity(Intent(this@MainActivity, LibraryActivity::class.java))
+        }
+        entries.addView(puzzles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(56f)))
+        entries.addView(library, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(56f)))
+        content.addView(
+            entries,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.setMargins(dpi(12f), dpi(8f), dpi(12f), 0)
+            }
+        )
+
+        springPress(play, puzzles, library, settings)
+
+        // Every piece of the screen starts hidden and eases in, one after another.
+        wordmark.alpha = 0f
+        wordmark.translationY = dp(24f)
+        tagline.alpha = 0f
+        tagline.translationY = dp(14f)
+        play.alpha = 0f
+        play.translationY = dp(22f)
+        play.scaleX = 0.94f
+        play.scaleY = 0.94f
+        puzzles.alpha = 0f
+        puzzles.translationY = dp(18f)
+        library.alpha = 0f
+        library.translationY = dp(18f)
+        settings.alpha = 0f
+        settings.scaleX = 0.8f
+        settings.scaleY = 0.8f
+        heroPiece.alpha = 0f
+        heroPiece.scaleX = 0.82f
+        heroPiece.scaleY = 0.82f
+
+        setContentView(root)
+
+        root.post {
+            entrance(curtain, wordmark, tagline, play, puzzles, library, settings)
+            startAmbient()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        PieceArt.style = store.pieceStyle
-        PieceArt.material = Material.byIndex(store.pieceMaterial)
-        refresh()
+        Haptics.enabled = store.haptics
+        if (store.quality != heroQualityKey) buildHero()
+        applyTheme()
+        hero3d?.onResume()
+        startAmbient()
     }
 
-    // ---------------------------------------------------------------- header
-
-    private fun buildHeader(): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dpi(16f))
-        }
-
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(title("GAMBIT", 30f, Palette.text, 0.24f))
-        titles.addView(label("CHESS · TRAIN · PLAY", 8.5f, Palette.accent, "sans-serif-medium", 0.34f))
-        row.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        val about = IconButton(this, R.drawable.ic_settings, Palette.text)
-        about.contentDescription = "About, credits and licences"
-        about.setOnClickListener { showAbout() }
-        row.addView(about, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
-
-        return row
+    override fun onPause() {
+        orbit?.let { if (it.isStarted && !it.isPaused) it.pause() }
+        pieceFloat?.let { if (it.isStarted && !it.isPaused) it.pause() }
+        pieceTilt?.let { if (it.isStarted && !it.isPaused) it.pause() }
+        hero3d?.onPause()
+        super.onPause()
     }
 
-    private fun heroBackground(): GradientDrawable {
-        val d = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#22303F"), Palette.card)
-        )
-        d.cornerRadius = dpi(26f).toFloat()
-        d.setStroke(dpi(1f), Color.argb(70, 242, 178, 74))
-        return d
-    }
+    // ---------------------------------------------------------------- hero
 
-    private fun buildHero(): View {
-        val hero = FrameLayout(this).apply {
-            background = heroBackground()
-            clipToOutline = true
-            isClickable = true
-            contentDescription = "New game"
-            setOnClickListener { startActivity(Intent(this@MainActivity, SetupActivity::class.java)) }
-        }
+    /** Puts the live board in the hero: the 3D board when the device can draw it. */
+    private fun buildHero() {
+        orbit?.cancel()
+        orbit = null
+        hero3d?.onPause()
+        heroHost.removeAllViews()
+        hero3d = null
+        hero2d = null
+        heroQualityKey = store.quality
 
-        val knight = ImageView(this).apply {
-            setImageResource(R.drawable.piece_wn)
-            rotation = -8f
-            alpha = 0.96f
-        }
-        hero.addView(
-            knight,
-            FrameLayout.LayoutParams(dpi(116f), dpi(116f), Gravity.END or Gravity.CENTER_VERTICAL).also {
-                it.rightMargin = dpi(2f)
+        val palette = BoardThemes.byIndex(store.boardTheme)
+        val boardFinish = Material.byIndex(store.boardMaterial)
+        val pieceFinish = Material.byIndex(store.pieceMaterial)
+
+        if (GlSupport.available(this)) {
+            val view = GlBoardView(
+                this,
+                GlSupport.quality(this, store.quality),
+                store.quality == QualityRules.AUTO
+            ).apply {
+                theme = palette
+                boardMaterial = boardFinish
+                pieceMaterial = pieceFinish
+                interactive = false
+                state = GameState()
             }
-        )
-
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpi(20f), dpi(18f), dpi(20f), dpi(18f))
-        }
-        column.addView(label("PLAY", 9f, Palette.accent, "sans-serif-medium", 0.30f))
-        column.addView(title("New game", 27f, Palette.text, 0.0f).apply {
-            setPadding(0, dpi(4f), 0, dpi(2f))
-        })
-        column.addView(
-            label("Two players or the engine · clocks or casual", 10.5f, Palette.textDim, "sans-serif", 0.01f)
-                .apply { setLineSpacing(dpi(2f).toFloat(), 1f) }
-        )
-
-        val start = pill("Choose mode", true).apply {
-            isClickable = false
-            setPadding(dpi(18f), dpi(9f), dpi(18f), dpi(9f))
-        }
-        column.addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            it.topMargin = dpi(14f)
-        })
-
-        hero.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-        return hero
-    }
-
-    // ---------------------------------------------------------------- stats
-
-    private fun refresh() {
-        val stats = store.stats()
-        val streak = store.puzzleState().activeStreak(localEpochDay())
-        statsRow.removeAllViews()
-        statsRow.addView(
-            statTile(Integer.toString(stats.games), "Games", Palette.text),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also { it.rightMargin = dpi(6f) }
-        )
-        statsRow.addView(
-            statTile(if (stats.rated == 0) "—" else "${stats.winRate}%", "Win rate", Palette.mint),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also {
-                it.rightMargin = dpi(6f)
-                it.leftMargin = dpi(6f)
-            }
-        )
-        statsRow.addView(
-            statTile(Integer.toString(streak), "Streak", Palette.accent),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).also { it.leftMargin = dpi(6f) }
-        )
-    }
-
-    private fun statTile(value: String, caption: String, tint: Int): View {
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
-            background = rounded(Palette.card, 18f, Color.argb(22, 255, 255, 255), 1f)
-        }
-        c.addView(title(value, 21f, tint, 0.02f))
-        c.addView(label(caption.uppercase(), 8.5f, Palette.textDim, "sans-serif-medium", 0.18f))
-        return c
-    }
-
-    // ---------------------------------------------------------------- grid
-
-    private fun buildGrid(): View {
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-        val streak = store.puzzleState().activeStreak(localEpochDay())
-        val puzzleBadge = if (streak > 0) "STREAK $streak" else null
-
-        grid.addView(
-            gridRow(
-                tile(
-                    icon = R.drawable.ic_puzzle,
-                    heading = "Daily puzzle",
-                    line = "One tactic a day, streak counted",
-                    tint = Palette.accent,
-                    badge = puzzleBadge
-                ) { startActivity(Intent(this, PuzzlesActivity::class.java)) },
-                tile(
-                    icon = R.drawable.ic_save,
-                    heading = "Library",
-                    line = "Replay, review or resume your games",
-                    tint = Palette.mint
-                ) { startActivity(Intent(this, LibraryActivity::class.java)) }
-            )
-        )
-        grid.addView(
-            gridRow(
-                tile(
-                    icon = R.drawable.ic_settings,
-                    heading = "Settings",
-                    line = "Board, pieces, quality, sound and vibration",
-                    tint = Palette.accent
-                ) { startActivity(Intent(this, SettingsActivity::class.java)) }
-            )
-        )
-        return grid
-    }
-
-    private fun gridRow(a: View, b: View? = null): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dpi(6f), 0, dpi(6f))
-        }
-        if (b == null) {
-            row.addView(a, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(112f)))
+            hero3d = view
+            heroHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         } else {
-            row.addView(a, LinearLayout.LayoutParams(0, dpi(112f), 1f).also { it.rightMargin = dpi(6f) })
-            row.addView(b, LinearLayout.LayoutParams(0, dpi(112f), 1f).also { it.leftMargin = dpi(6f) })
+            val view = BoardView(this).apply {
+                theme = palette
+                boardMaterial = boardFinish
+                showCoordinates = false
+                interactive = false
+                state = GameState()
+            }
+            hero2d = view
+            heroHost.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        return row
     }
 
-    private fun tile(
+    /** Hands the stored palette, finishes and piece style to the board and the giant piece. */
+    private fun applyTheme() {
+        val pieceFinish = Material.byIndex(store.pieceMaterial)
+        PieceArt.style = store.pieceStyle
+        PieceArt.material = pieceFinish
+
+        val palette = BoardThemes.byIndex(store.boardTheme)
+        val boardFinish = Material.byIndex(store.boardMaterial)
+        hero2d?.theme = palette
+        hero2d?.boardMaterial = boardFinish
+        hero2d?.invalidate()
+        hero3d?.theme = palette
+        hero3d?.boardMaterial = boardFinish
+        hero3d?.pieceMaterial = pieceFinish
+
+        heroPiece.invalidate()
+        puzzleCaption.text = puzzleLine(store.puzzleState().activeStreak(localEpochDay()))
+    }
+
+    private fun puzzleLine(streak: Int): String =
+        if (streak > 0) "Daily tactic · $streak-day streak" else "One tactic a day"
+
+    // ---------------------------------------------------------------- motion
+
+    private fun entrance(
+        curtain: View,
+        wordmark: View,
+        tagline: View,
+        play: View,
+        puzzles: View,
+        library: View,
+        settings: View
+    ) {
+        curtain.animate().alpha(0f).setDuration(800L).setStartDelay(60L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { curtain.visibility = View.GONE }
+            .start()
+        heroPiece.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(640L).setStartDelay(160L)
+            .setInterpolator(OvershootInterpolator(1.3f))
+            .start()
+        wordmark.animate().alpha(1f).translationY(0f).setDuration(520L).setStartDelay(270L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        tagline.animate().alpha(1f).translationY(0f).setDuration(460L).setStartDelay(350L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        play.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(560L).setStartDelay(440L)
+            .setInterpolator(OvershootInterpolator(1.1f))
+            .start()
+        puzzles.animate().alpha(1f).translationY(0f).setDuration(440L).setStartDelay(550L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        library.animate().alpha(1f).translationY(0f).setDuration(440L).setStartDelay(630L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        settings.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420L).setStartDelay(700L)
+            .setInterpolator(OvershootInterpolator(2f))
+            .start()
+    }
+
+    /** The slow turn of the board and the float of the knight, running while home is open. */
+    private fun startAmbient() {
+        if (orbit == null) {
+            hero3d?.let { board ->
+                orbit = ValueAnimator.ofFloat(-24f, 336f).apply {
+                    duration = 64_000L
+                    interpolator = LinearInterpolator()
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.RESTART
+                    addUpdateListener { board.setAzimuth(it.animatedValue as Float) }
+                    start()
+                }
+            }
+        } else if (orbit?.isPaused == true) {
+            orbit?.resume()
+        }
+        if (pieceFloat == null) {
+            pieceFloat = ObjectAnimator.ofFloat(heroPiece, "translationY", -dp(6f), dp(9f)).apply {
+                duration = 3500L
+                repeatCount = ObjectAnimator.INFINITE
+                repeatMode = ObjectAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                start()
+            }
+            pieceTilt = ObjectAnimator.ofFloat(heroPiece, "rotation", -4f, 4f).apply {
+                duration = 5400L
+                repeatCount = ObjectAnimator.INFINITE
+                repeatMode = ObjectAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                start()
+            }
+        } else {
+            if (pieceFloat?.isPaused == true) pieceFloat?.resume()
+            if (pieceTilt?.isPaused == true) pieceTilt?.resume()
+        }
+    }
+
+    /** The springy answer every button gives to a finger: it dips, then bounces back. */
+    private fun springPress(vararg targets: View) {
+        for (view in targets) {
+            view.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.animate().cancel()
+                        v.alpha = 1f
+                        v.translationY = 0f
+                        v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate().cancel()
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(300L)
+                            .setInterpolator(OvershootInterpolator(3f))
+                            .start()
+                        if (event.actionMasked == MotionEvent.ACTION_UP && Haptics.enabled) {
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        }
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- pieces of the screen
+
+    private fun playBackground(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.parseColor("#FFC96E"), Color.parseColor("#EBA13A"))
+    ).apply {
+        cornerRadius = dp(22f)
+        setStroke(max(1, dpi(1f)), Color.argb(110, 255, 255, 255))
+    }
+
+    /** One quiet line of the start screen: an icon, a name, a small caption and a chevron. */
+    private fun quietEntry(
         icon: Int,
-        heading: String,
-        line: String,
         tint: Int,
-        badge: String? = null,
+        heading: String,
+        caption: TextView,
         onClick: () -> Unit
-    ): View {
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
-            background = rounded(Palette.card, 20f, Color.argb(22, 255, 255, 255), 1f)
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(14f), 0, dpi(14f), 0)
             isClickable = true
+            isFocusable = true
             contentDescription = heading
             setOnClickListener { onClick() }
         }
+        row.addView(iconView(icon, tint, 22f))
 
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(title(heading, 15f, Palette.text, 0.02f))
+        caption.maxLines = 1
+        caption.ellipsize = TextUtils.TruncateAt.END
+        texts.addView(caption, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            it.topMargin = dpi(3f)
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
+            it.leftMargin = dpi(14f)
+        })
+
+        val chevron = TextView(this).apply {
+            text = "›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setTextColor(Palette.textDim)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
         }
-        top.addView(iconView(icon, tint, 24f))
-        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        if (badge != null) {
-            val chip = label(badge, 8f, Palette.accent, "sans-serif-medium", 0.12f).apply {
-                setPadding(dpi(8f), dpi(4f), dpi(8f), dpi(4f))
-                background = rounded(Color.argb(28, 242, 178, 74), 8f, Color.argb(80, 242, 178, 74), 1f)
-            }
-            top.addView(chip)
-        }
-        c.addView(top, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26f)))
-
-        val name = title(heading, 14f, Palette.text, 0.01f).apply { setPadding(0, dpi(12f), 0, 0) }
-        c.addView(name)
-        c.addView(
-            label(line, 10f, Palette.textDim, "sans-serif", 0.01f).apply {
-                setLineSpacing(dpi(2f).toFloat(), 1f)
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }
-        )
-        return c
+        row.addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return row
     }
+}
 
-    // ---------------------------------------------------------------- footer / about
+/** The dark veil over the hero and the page below it: glows, top shade and the board fade. */
+private class StageView(context: Context) : View(context) {
 
-    private fun buildFooter(): View {
-        val c = card(20f).apply { setPadding(dpi(18f), dpi(16f), dpi(18f), dpi(16f)) }
-        c.addView(
-            label(
-                "Gambit 1.0 · works offline · no account, no ads, no tracking.\n" +
-                    "All notation, rules and analysis run on the device.",
-                10.5f,
-                Palette.textDim,
-                "sans-serif",
-                0.01f
-            ).apply { setLineSpacing(dpi(3f).toFloat(), 1f) }
+    var heroCut: Int = 0
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val cut = heroCut.toFloat().coerceIn(0f, h)
+        val bg = Palette.bg
+
+        // Below the hero the page is the same dark room as the other screens, with two
+        // quiet pools of colour: the amber of the accent and the mint of the library.
+        paint.shader = null
+        paint.color = bg
+        canvas.drawRect(0f, cut, w, h, paint)
+
+        paint.shader = RadialGradient(
+            w * 0.88f, cut + (h - cut) * 0.14f, w * 0.9f,
+            intArrayOf(Color.argb(40, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
         )
-        return c
+        canvas.drawRect(0f, cut, w, h, paint)
+
+        paint.shader = RadialGradient(
+            w * 0.02f, h * 0.94f, w * 0.85f,
+            intArrayOf(Color.argb(32, 90, 210, 168), Color.argb(0, 90, 210, 168)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, cut, w, h, paint)
+        paint.shader = null
+
+        if (cut <= 0f) return
+
+        // A light veil keeps the board behind the giant piece and lets the piece stand out.
+        paint.color = Color.argb(52, 8, 11, 17)
+        canvas.drawRect(0f, 0f, w, cut, paint)
+
+        // The top of the screen sinks into the dark so the corner button reads.
+        val top = context.dp(112f)
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, top,
+            Color.argb(232, 8, 11, 17), Color.argb(0, 8, 11, 17),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, min(top, cut), paint)
+
+        // And the board melts into the page just above the wordmark.
+        val fade = max(cut * 0.58f, cut - context.dp(150f)).coerceAtMost(cut)
+        paint.shader = LinearGradient(
+            0f, fade, 0f, cut,
+            Color.argb(0, 8, 11, 17), bg,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, fade, w, cut, paint)
+        paint.shader = null
     }
+}
 
-    private fun showAbout() {
-        val body = "A complete chess game: alpha-beta engine with quiescence search in three " +
-            "strengths, full rules, clocks, game review with move classification, daily tactics, " +
-            "a 2D and a 3D board and a local library.\n\n" +
-            "Pieces — Cburnett Staunton set, CC BY-SA 3.0.\n" +
-            "Icons — Lucide, ISC.\n" +
-            "Both converted from their official SVG sources."
+/** The giant knight that floats in front of the turning board. */
+private class HeroPieceView(context: Context) : View(context) {
 
-        AlertDialog.Builder(this)
-            .setTitle("Gambit")
-            .setMessage(body)
-            .setPositiveButton("Close", null)
-            .show()
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        val size = min(width, height).toFloat()
+        if (size <= 0f) return
+        val cx = width / 2f
+        val cy = height / 2f
+        val radius = size * 0.5f
+        glow.shader = RadialGradient(
+            cx, cy + size * 0.08f, radius,
+            intArrayOf(Color.argb(52, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy + size * 0.08f, radius, glow)
+        glow.shader = null
+        PieceArt.draw(canvas, WHITE or KNIGHT, cx, cy, size * 0.92f)
     }
 }
