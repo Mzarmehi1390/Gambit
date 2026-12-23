@@ -437,6 +437,22 @@ class GameActivity : Activity() {
         return plate
     }
 
+    private fun buildMoveStrip(): View {
+        moveScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        moveText = label("", 10f, Palette.textDim, "monospace", 0.02f).apply {
+            maxLines = 1
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        moveScroll.addView(
+            moveText,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        return moveScroll
+    }
+
     private fun buildDock(): View {
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
