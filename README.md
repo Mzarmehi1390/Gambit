@@ -12,7 +12,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, pause, move strip, hint, undo, flip, resign, result card |
 | **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN from the clipboard |
-| **Endgames** | Queen, rook and pawn drills against the engine, with a move limit and a best result |
+| **Endgames** | Queen, rook and pawn drills against the engine, with a move limit and a best result — on the 2D or the 3D board |
 | **Achievements** | Six local achievements: earned ones with their date, locked ones with their condition |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
@@ -114,7 +114,11 @@ the drill counts as done when the mate or the promotion arrives within the move 
 the card. Restart plays the same position again, All drills goes back to the list, and the
 best result of every drill is kept on the device. A Hint pill asks the engine for the best
 move of the drill position on a worker thread and draws it as the hint arrow on the board
-without playing it; the moves, the move limit and the best result stay untouched.
+without playing it; the moves, the move limit and the best result stay untouched. The
+drill board follows the same stored 2D/3D choice as the other boards: the cube switch in
+the drill view's top bar swaps it, with the position, the legal-move markers, the last
+move and the hint arrow redrawn on the 3D board, and switching never resets the drill,
+its move count, its move limit or its best result.
 
 **Analysis board** — reached from the home screen: a free board where both sides can be
 moved, with the evaluation bar and the engine's best move for the position sitting in
