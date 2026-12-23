@@ -46,7 +46,12 @@ fun Context.iconView(res: Int, tint: Int, sizeDp: Float): ImageView = ImageView(
 }
 
 /** The standard top bar of every screen but the home: back button and a title. */
-fun Context.topBar(heading: String, tint: Int = Palette.text, onBack: () -> Unit): View {
+fun Context.topBar(
+    heading: String,
+    tint: Int = Palette.text,
+    action: View? = null,
+    onBack: () -> Unit
+): View {
     val row = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -62,6 +67,7 @@ fun Context.topBar(heading: String, tint: Int = Palette.text, onBack: () -> Unit
     row.addView(back, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
     val headingView = title(heading.uppercase(), 13.5f, tint, 0.22f)
     row.addView(headingView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dpi(12f) })
+    if (action != null) row.addView(action, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
     return row
 }
 

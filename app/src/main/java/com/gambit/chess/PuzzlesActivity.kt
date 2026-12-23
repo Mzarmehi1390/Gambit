@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.gambit.chess.data.GameStore
@@ -16,8 +17,13 @@ import com.gambit.chess.data.Puzzles
 import com.gambit.chess.data.localEpochDay
 import com.gambit.chess.game.GameState
 import com.gambit.chess.game.Mv
+import com.gambit.chess.gl.GlBoardView
+import com.gambit.chess.gl.GlSupport
+import com.gambit.chess.gl.QualityRules
+import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
+import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
@@ -37,7 +43,13 @@ import com.gambit.chess.ui.topBar
 class PuzzlesActivity : Activity() {
 
     private lateinit var store: GameStore
-    private lateinit var board: BoardView
+    private lateinit var boardHost: FrameLayout
+    private lateinit var board2d: BoardView
+    private var board3d: GlBoardView? = null
+    private lateinit var board: BoardSurface
+    private lateinit var modeButton: IconButton
+    private var glAvailable = false
+    private var use3d = false
     private lateinit var goalText: TextView
     private lateinit var messageText: TextView
     private lateinit var streakText: TextView
@@ -52,17 +64,25 @@ class PuzzlesActivity : Activity() {
     private var checking = false
     private var misses = 0
     private var generation = 0
+    private var lastMove = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prepareWindow()
         store = GameStore(this)
 
+        glAvailable = GlSupport.available(this)
+        use3d = glAvailable && store.board3d
+        modeButton = IconButton(this, R.drawable.ic_cube, Palette.text)
+        modeButton.contentDescription = "Switch between the 2D and the 3D board"
+        modeButton.visibility = if (glAvailable) View.VISIBLE else View.GONE
+        modeButton.setOnClickListener { toggleBoard() }
+
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
-        column.addView(topBar("Puzzles") { finish() })
+        column.addView(topBar("Puzzles", action = modeButton) { finish() })
 
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -83,12 +103,15 @@ class PuzzlesActivity : Activity() {
         head.addView(streakText)
         column.addView(head)
 
-        board = BoardView(this)
-        board.theme = BoardThemes.byIndex(store.boardTheme)
-        board.boardMaterial = Material.byIndex(store.boardMaterial)
-        PieceArt.material = Material.byIndex(store.pieceMaterial)
-        board.onMove = { move -> onMove(move) }
-        column.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        board2d = BoardView(this)
+        board2d.onMove = { move -> onMove(move) }
+        boardHost = FrameLayout(this)
+        boardHost.addView(
+            board2d,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        board = board2d
+        column.addView(boardHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         messageText = label("", 11f, Palette.textDim, "sans-serif", 0.01f)
         messageText.setPadding(dpi(14f), dpi(12f), dpi(14f), dpi(12f))
@@ -121,17 +144,83 @@ class PuzzlesActivity : Activity() {
         column.addView(buttons)
 
         setContentView(screenRoot(column))
+        applyBoard()
         load(Puzzles.dailyIndex(localEpochDay()), true)
+    }
+
+    /** The cube button: the same 2D/3D choice the game screen uses, kept in the store. */
+    private fun toggleBoard() {
+        if (!glAvailable) return
+        use3d = !use3d
+        store.board3d = use3d
+        applyBoard()
+    }
+
+    /**
+     * Shows the 2D or the 3D board and hands it the puzzle position. The puzzle, its
+     * misses and its state stay in this activity, so switching never restarts it.
+     */
+    private fun applyBoard() {
+        if (use3d && glAvailable) {
+            val quality = GlSupport.quality(this, store.quality)
+            val view = board3d ?: GlBoardView(this, quality, store.quality == QualityRules.AUTO).also { created ->
+                created.onMove = { move -> onMove(move) }
+                boardHost.addView(
+                    created,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+                board3d = created
+            }
+            view.visibility = View.VISIBLE
+            board2d.visibility = View.GONE
+            board = view
+        } else {
+            board3d?.visibility = View.GONE
+            board2d.visibility = View.VISIBLE
+            board = board2d
+        }
+        modeButton.setTint(if (use3d && glAvailable) Palette.accent else Palette.text)
+        applyBoardStyle()
+        rebindBoard()
+    }
+
+    /** Hands the palette, the finishes and the piece rendering to the board and the pieces. */
+    private fun applyBoardStyle() {
+        board.theme = BoardThemes.byIndex(store.boardTheme)
+        board.boardMaterial = Material.byIndex(store.boardMaterial)
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
+        board3d?.pieceMaterial = Material.byIndex(store.pieceMaterial)
+    }
+
+    /** Replays the puzzle position onto whichever board is showing. */
+    private fun rebindBoard() {
+        board.state = state
+        board.interactive = !solved && !checking
+        if (lastMove >= 0) {
+            board.setLastMove(Mv.from(lastMove), Mv.to(lastMove))
+        } else {
+            board.clearLastMove()
+        }
+        board.refresh()
+    }
+
+    override fun onPause() {
+        board3d?.onPause()
+        super.onPause()
     }
 
     private var themeText: TextView? = null
 
     override fun onResume() {
         super.onResume()
-        board.theme = BoardThemes.byIndex(store.boardTheme)
-        board.boardMaterial = Material.byIndex(store.boardMaterial)
-        PieceArt.material = Material.byIndex(store.pieceMaterial)
-        board.invalidate()
+        if (glAvailable && use3d != store.board3d) {
+            use3d = store.board3d
+            applyBoard()
+        } else {
+            applyBoardStyle()
+            board3d?.onResume()
+            board.refresh()
+        }
         paintStreak()
     }
 
@@ -153,12 +242,13 @@ class PuzzlesActivity : Activity() {
         misses = 0
 
         state.setFen(p.fen)
+        lastMove = -1
         board.state = state
         board.clearLastMove()
         board.clearHint()
         board.cancelAnimation()
         board.interactive = true
-        board.invalidate()
+        board.refresh()
 
         goalText.text = p.goal.label
         themeText?.text = p.theme + if (isDaily) " · today's puzzle" else " · practice"
@@ -204,9 +294,10 @@ class PuzzlesActivity : Activity() {
     private fun onSolved(move: Int, p: Puzzle) {
         solved = true
         state.makeMove(move)
+        lastMove = move
         board.setLastMove(Mv.from(move), Mv.to(move))
         board.interactive = false
-        board.invalidate()
+        board.refresh()
         solutionText.text = "Solution: ${p.solution}"
         messageText.text = "Solved. ${p.theme}: ${p.hint}"
         hintButton.isEnabled = false
@@ -223,7 +314,7 @@ class PuzzlesActivity : Activity() {
     private fun onMiss() {
         misses++
         board.interactive = true
-        board.invalidate()
+        board.refresh()
         val p = puzzle ?: return
         when {
             misses >= 2 -> {

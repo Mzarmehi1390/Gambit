@@ -11,8 +11,8 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, move strip, hint, undo, flip, resign, result card |
-| **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side |
-| **Puzzles** | One daily tactic, streak counter, hint, solution |
+| **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
+| **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
 | **Library** | Every finished or unfinished game, replay in review or resume |
 | **Themes** | Three board palettes, two piece renderings, live preview |
@@ -64,7 +64,10 @@ engine; the choice is remembered, and the switch is hidden when the device has n
 OpenGL ES 2.0. Dragging where there is no piece orbits the board, two fingers zoom it,
 a double tap returns to the default three-quarter view, and the flip button orbits to the
 other side. Pitch stays between 35° and 80° and the zoom between its near and far limit,
-so the board can never be turned over.
+so the board can never be turned over. The Review and Puzzles screens carry the same cube
+button: the review steps through the positions on the 3D board with the evaluation bar and
+the verdicts unchanged, a puzzle takes its moves on it, and switching in the middle of a
+review or a puzzle keeps the ply, the misses and the position.
 
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
 OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen

@@ -7,15 +7,21 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.gambit.chess.data.GameStore
 import com.gambit.chess.game.Analysis
 import com.gambit.chess.game.GameReview
 import com.gambit.chess.game.GameState
 import com.gambit.chess.game.Mv
 import com.gambit.chess.game.ReviewedMove
 import com.gambit.chess.game.Verdict
+import com.gambit.chess.gl.GlBoardView
+import com.gambit.chess.gl.GlSupport
+import com.gambit.chess.gl.QualityRules
+import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.EvalBarView
@@ -40,7 +46,16 @@ import java.util.Locale
  */
 class ReviewActivity : Activity() {
 
-    private lateinit var board: BoardView
+    private lateinit var store: GameStore
+
+    private lateinit var boardHost: FrameLayout
+    private lateinit var board2d: BoardView
+    private var board3d: GlBoardView? = null
+    private lateinit var board: BoardSurface
+    private lateinit var modeButton: IconButton
+    private var glAvailable = false
+    private var use3d = false
+
     private lateinit var evalBar: EvalBarView
     private lateinit var verdictText: TextView
     private lateinit var detailText: TextView
@@ -63,13 +78,21 @@ class ReviewActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prepareWindow()
+        store = GameStore(this)
         moves = intent.getIntArrayExtra(EXTRA_MOVES) ?: intArrayOf()
+
+        glAvailable = GlSupport.available(this)
+        use3d = glAvailable && store.board3d
+        modeButton = IconButton(this, R.drawable.ic_cube, Palette.text)
+        modeButton.contentDescription = "Switch between the 2D and the 3D board"
+        modeButton.visibility = if (glAvailable) View.VISIBLE else View.GONE
+        modeButton.setOnClickListener { toggleBoard() }
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
         }
-        column.addView(topBar("Review") { finish() })
+        column.addView(topBar("Review", action = modeButton) { finish() })
 
         progressBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,12 +128,15 @@ class ReviewActivity : Activity() {
         }
         contentBox.addView(accuracyText)
 
-        board = BoardView(this)
-        board.theme = BoardThemes.byIndex(0)
-        board.boardMaterial = Material.byIndex(com.gambit.chess.data.GameStore(this).boardMaterial)
-        PieceArt.material = Material.byIndex(com.gambit.chess.data.GameStore(this).pieceMaterial)
-        board.interactive = false
-        contentBox.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        board2d = BoardView(this)
+        board2d.interactive = false
+        boardHost = FrameLayout(this)
+        boardHost.addView(
+            board2d,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        board = board2d
+        contentBox.addView(boardHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -156,16 +182,69 @@ class ReviewActivity : Activity() {
         contentBox.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(62f)))
 
         setContentView(screenRoot(column))
+        applyBoard()
         startReview()
+    }
+
+    /** The cube button: the same 2D/3D choice the game screen uses, kept in the store. */
+    private fun toggleBoard() {
+        if (!glAvailable) return
+        use3d = !use3d
+        store.board3d = use3d
+        applyBoard()
+    }
+
+    /**
+     * Shows the 2D or the 3D board. Whichever is showing gets the position of the current
+     * ply, so switching in the middle of a review never moves it.
+     */
+    private fun applyBoard() {
+        if (use3d && glAvailable) {
+            val quality = GlSupport.quality(this, store.quality)
+            val view = board3d ?: GlBoardView(this, quality, store.quality == QualityRules.AUTO).also { created ->
+                boardHost.addView(
+                    created,
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                )
+                board3d = created
+            }
+            view.visibility = View.VISIBLE
+            board2d.visibility = View.GONE
+            board = view
+        } else {
+            board3d?.visibility = View.GONE
+            board2d.visibility = View.VISIBLE
+            board = board2d
+        }
+        modeButton.setTint(if (use3d && glAvailable) Palette.accent else Palette.text)
+        applyBoardStyle()
+        board.interactive = false
+        if (review != null) showPly(ply) else board.refresh()
+    }
+
+    /** Hands the palette, the finishes and the piece rendering to the board and the pieces. */
+    private fun applyBoardStyle() {
+        board.theme = BoardThemes.byIndex(store.boardTheme)
+        board.boardMaterial = Material.byIndex(store.boardMaterial)
+        PieceArt.material = Material.byIndex(store.pieceMaterial)
+        board3d?.pieceMaterial = Material.byIndex(store.pieceMaterial)
+    }
+
+    override fun onPause() {
+        board3d?.onPause()
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        val store = com.gambit.chess.data.GameStore(this)
-        board.theme = BoardThemes.byIndex(store.boardTheme)
-        board.boardMaterial = Material.byIndex(store.boardMaterial)
-        PieceArt.material = Material.byIndex(store.pieceMaterial)
-        board.invalidate()
+        if (glAvailable && use3d != store.board3d) {
+            use3d = store.board3d
+            applyBoard()
+            return
+        }
+        applyBoardStyle()
+        board3d?.onResume()
+        board.refresh()
     }
 
     override fun onDestroy() {
@@ -265,7 +344,7 @@ class ReviewActivity : Activity() {
         board.state = state
         val last = moves.getOrNull(target) ?: 0
         if (last != 0) board.setLastMove(Mv.from(last), Mv.to(last))
-        board.invalidate()
+        board.refresh()
 
         evalBar.percent = Analysis.winPercent(m.evalAfter)
         evalBar.caption = formatEval(m.evalAfter)
