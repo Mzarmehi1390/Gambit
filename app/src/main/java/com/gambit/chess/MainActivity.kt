@@ -226,16 +226,30 @@ class MainActivity : Activity() {
                 ) { startActivity(Intent(this, ThemesActivity::class.java)) }
             )
         )
+        grid.addView(
+            gridRow(
+                tile(
+                    icon = R.drawable.ic_scale,
+                    heading = "Analysis",
+                    line = "A free board with the engine's best move",
+                    tint = Palette.accent
+                ) { startActivity(Intent(this, AnalysisActivity::class.java)) }
+            )
+        )
         return grid
     }
 
-    private fun gridRow(a: View, b: View): View {
+    private fun gridRow(a: View, b: View? = null): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dpi(6f), 0, dpi(6f))
         }
-        row.addView(a, LinearLayout.LayoutParams(0, dpi(112f), 1f).also { it.rightMargin = dpi(6f) })
-        row.addView(b, LinearLayout.LayoutParams(0, dpi(112f), 1f).also { it.leftMargin = dpi(6f) })
+        if (b == null) {
+            row.addView(a, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(112f)))
+        } else {
+            row.addView(a, LinearLayout.LayoutParams(0, dpi(112f), 1f).also { it.rightMargin = dpi(6f) })
+            row.addView(b, LinearLayout.LayoutParams(0, dpi(112f), 1f).also { it.leftMargin = dpi(6f) })
+        }
         return row
     }
 

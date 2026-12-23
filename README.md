@@ -11,6 +11,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, move strip, hint, undo, flip, resign, result card |
+| **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN from the clipboard |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
@@ -76,6 +77,13 @@ comments in braces and variations in parentheses are skipped, and a move that is
 unreadable stops the import and names the move it failed on instead of guessing. The
 import adds nothing to the library.
 
+**Analysis board** — reached from the home screen: a free board where both sides can be
+moved, with the evaluation bar and the engine's best move for the position sitting in
+front of it, computed on a worker thread with a Cancel while it thinks. Undo steps back,
+Flip turns the board, Reset returns to the position the analysis started from, and a FEN
+on the clipboard sets a new position. Nothing played on the analysis board is saved as a
+game.
+
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
 OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen
 (Auto, High, Balanced, Performance). High renders the scene 1.3× larger and scales it down
@@ -117,6 +125,7 @@ app/src/main/java/com/gambit/chess/
   OpeningsActivity.kt      opening trainer
   LibraryActivity.kt       saved games
   ThemesActivity.kt        board palettes and piece rendering
+  AnalysisActivity.kt      free analysis board with the engine's evaluation
   game/Chess.kt            board representation, move generation, SAN, FEN
   game/Engine.kt           search and evaluation
   game/Clock.kt            time controls and the two clocks
