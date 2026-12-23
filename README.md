@@ -64,7 +64,9 @@ is reported with the move that was expected.
 
 **Interface** — tap or drag pieces, legal-move dots, last-move and check highlights,
 animated moves, in-board promotion picker, hint arrow, undo, board flip, captured pieces
-with material count and a result card. A Coordinates switch in the Themes screen hides or
+with material count and a result card. The result card's Swap sides button starts a
+rematch with the same opponent, difficulty and time control but the other colour — the
+board flipped in a two-player game. A Coordinates switch in the Themes screen hides or
 shows the file and rank letters along the edge of the 2D board; the choice is stored on
 the device and the board repaints as soon as the switch changes.
 

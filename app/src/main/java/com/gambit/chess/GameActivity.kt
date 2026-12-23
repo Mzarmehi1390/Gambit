@@ -447,7 +447,25 @@ class GameActivity : Activity() {
         card.addView(overlayDetail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26f)))
         card.addView(overlayNote)
 
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val rematchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val rematch = pill("Rematch", true)
+        rematch.setOnClickListener {
+            overlay.visibility = View.GONE
+            startNewGame()
+        }
+        val swap = pill("Swap sides", false)
+        swap.setOnClickListener {
+            overlay.visibility = View.GONE
+            startNewGame(swapSides = true)
+        }
+        rematchRow.addView(rematch, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
+        rematchRow.addView(swap, LinearLayout.LayoutParams(0, dpi(46f), 1f))
+        card.addView(rematchRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dpi(6f), 0, 0)
+        }
         overlayReview = pill("Review", false)
         overlayReview.setOnClickListener { openReview() }
         val newGame = pill("New game", false)
@@ -455,14 +473,8 @@ class GameActivity : Activity() {
             startActivity(Intent(this, SetupActivity::class.java))
             finish()
         }
-        val rematch = pill("Rematch", true)
-        rematch.setOnClickListener {
-            overlay.visibility = View.GONE
-            startNewGame()
-        }
         buttons.addView(overlayReview, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
-        buttons.addView(newGame, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
-        buttons.addView(rematch, LinearLayout.LayoutParams(0, dpi(46f), 1.1f))
+        buttons.addView(newGame, LinearLayout.LayoutParams(0, dpi(46f), 1f))
         card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val holder = LinearLayout(this).apply {
@@ -560,8 +572,20 @@ class GameActivity : Activity() {
 
     // ---------------------------------------------------------------- game flow
 
-    private fun startNewGame() {
+    /**
+     * Starts a fresh game with the same opponent, difficulty and time control. With
+     * [swapSides] the player takes the other colour: the side switches in a game against
+     * the engine, and in a two-player game the board is flipped for the other seating.
+     */
+    private fun startNewGame(swapSides: Boolean = false) {
         generation++
+        if (swapSides) {
+            if (mode == Mode.VS_AI) {
+                humanColor = if (humanColor == WHITE) BLACK else WHITE
+            } else {
+                flipped = !flipped
+            }
+        }
         game.setupStart()
         sanHistory.clear()
         moveHistory.clear()
@@ -574,7 +598,11 @@ class GameActivity : Activity() {
         resultTitle = ""
         resultDetail = ""
         gameId = System.currentTimeMillis()
-        flipped = mode == Mode.VS_AI && humanColor == BLACK
+        if (mode == Mode.VS_AI) {
+            flipped = humanColor == BLACK
+        } else if (!swapSides) {
+            flipped = false
+        }
         board.flipped = flipped
         board.cancelAnimation()
         board.clearHint()
