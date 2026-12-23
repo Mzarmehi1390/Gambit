@@ -13,7 +13,10 @@ data class ArchivedGame(
     val humanColor: Int,
     val savedAt: Long,
     val finished: Boolean,
-    val timeControl: String = "casual"
+    val timeControl: String = "casual",
+    /** Remaining milliseconds for White and for Black when saved, or -1 when none was stored. */
+    val whiteMs: Long = -1L,
+    val blackMs: Long = -1L
 ) {
     /** A game that was left in the middle can be picked up again. */
     val resumable: Boolean get() = !finished && moves.isNotEmpty()
@@ -58,7 +61,9 @@ object ArchiveCodec {
             sb.append(g.humanColor.toString()).append(FIELD)
             sb.append(g.savedAt.toString()).append(FIELD)
             sb.append(if (g.finished) "1" else "0").append(FIELD)
-            sb.append(escape(g.timeControl))
+            sb.append(escape(g.timeControl)).append(FIELD)
+            sb.append(g.whiteMs.toString()).append(FIELD)
+            sb.append(g.blackMs.toString())
             sb.append(RECORD)
         }
         return sb.toString()
@@ -88,7 +93,9 @@ object ArchiveCodec {
                     humanColor = f[8].toIntOrNull() ?: 0,
                     savedAt = f[9].toLongOrNull() ?: 0L,
                     finished = f[10] == "1",
-                    timeControl = if (f.size > 11) unescape(f[11]) else "casual"
+                    timeControl = if (f.size > 11) unescape(f[11]) else "casual",
+                    whiteMs = if (f.size > 12) f[12].toLongOrNull() ?: -1L else -1L,
+                    blackMs = if (f.size > 13) f[13].toLongOrNull() ?: -1L else -1L
                 )
             )
         }

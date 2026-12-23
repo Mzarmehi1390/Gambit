@@ -31,6 +31,7 @@ import com.gambit.chess.game.ROOK
 import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.Verdict
 import com.gambit.chess.game.WHITE
+import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.game.san
 import com.gambit.chess.gl.BoardGeometry
 import com.gambit.chess.gl.FrameBudget
@@ -308,6 +309,39 @@ class ClockTest {
     }
 
     @Test
+    fun aSavedClockContinuesFromWhereItStopped() {
+        val c = GameClock(TimeControl.BLITZ, BLACK, whiteMs = 90_000L, blackMs = 45_000L)
+        assertEquals(90_000L, c.remaining(WHITE))
+        assertEquals(45_000L, c.remaining(BLACK))
+        assertEquals(BLACK, c.active)
+
+        c.start(0L)
+        c.tick(1_000L)
+        assertEquals(90_000L, c.remaining(WHITE))
+        assertEquals(44_000L, c.remaining(BLACK))
+
+        c.press(BLACK, WHITE, 1_000L)
+        assertEquals(46_000L, c.remaining(BLACK))
+        assertEquals(WHITE, c.active)
+    }
+
+    @Test
+    fun aClockWithoutSavedTimesUsesTheFullBase() {
+        val c = GameClock(TimeControl.BLITZ, WHITE, -1L, -1L)
+        assertEquals(180_000L, c.remaining(WHITE))
+        assertEquals(180_000L, c.remaining(BLACK))
+        assertEquals(WHITE, c.active)
+    }
+
+    @Test
+    fun remainingTimeIsFormattedLikeTheClock() {
+        assertEquals("3:00", formatClockMs(180_000L))
+        assertEquals("0:19.5", formatClockMs(19_500L))
+        assertEquals("0:00.0", formatClockMs(-50L))
+        assertEquals("1:00", formatClockMs(59_100L))
+    }
+
+    @Test
     fun timeControlsHaveDistinctKeys() {
         val keys = TimeControl.ALL.map { it.key }
         assertEquals(keys.size, keys.toSet().size)
@@ -424,7 +458,9 @@ class ArchiveCodecTest {
                 humanColor = 0,
                 savedAt = 1_700_000_000_000L,
                 finished = true,
-                timeControl = "blitz"
+                timeControl = "blitz",
+                whiteMs = 95_000L,
+                blackMs = 61_000L
             ),
             ArchivedGame(
                 id = 2L,
@@ -459,6 +495,8 @@ class ArchiveCodecTest {
         assertEquals(1_700_000_000_000L, first.savedAt)
         assertTrue(first.finished)
         assertEquals("blitz", first.timeControl)
+        assertEquals(95_000L, first.whiteMs)
+        assertEquals(61_000L, first.blackMs)
 
         val second = decoded[1]
         assertTrue(second.moves.isEmpty())
@@ -466,6 +504,18 @@ class ArchiveCodecTest {
         assertFalse(second.resumable)
         assertEquals("White to move", second.detail)
         assertEquals("casual", second.timeControl)
+        assertEquals(-1L, second.whiteMs)
+        assertEquals(-1L, second.blackMs)
+    }
+
+    @Test
+    fun oldRecordsWithoutTimesDecodeAsUnstored() {
+        val old = "7\t1,2\t1. e4 e5\t*\tIn progress\tWhite to move\tai\tMedium\t0\t5\t0\tblitz"
+        val decoded = ArchiveCodec.decode(old)
+        assertEquals(1, decoded.size)
+        assertEquals("blitz", decoded[0].timeControl)
+        assertEquals(-1L, decoded[0].whiteMs)
+        assertEquals(-1L, decoded[0].blackMs)
     }
 
     @Test

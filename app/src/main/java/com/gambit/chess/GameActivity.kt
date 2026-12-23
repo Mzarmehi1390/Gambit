@@ -40,6 +40,7 @@ import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.TYPE_VALUES
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.colorOf
+import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.game.san
 import com.gambit.chess.game.typeOf
 import com.gambit.chess.ui.AvatarView
@@ -926,7 +927,7 @@ class GameActivity : Activity() {
 
     private fun paintClock(view: TextView, c: GameClock, color: Int) {
         val ms = c.remaining(color)
-        view.text = formatClock(ms)
+        view.text = formatClockMs(ms)
         val active = !gameOver && !paused && c.active == color
         view.setTextColor(
             when {
@@ -937,16 +938,6 @@ class GameActivity : Activity() {
             }
         )
         view.alpha = if (active || gameOver) 1f else 0.7f
-    }
-
-    private fun formatClock(ms: Long): String {
-        val value = ms.coerceAtLeast(0L)
-        if (value < 20_000) {
-            val tenths = value / 100
-            return String.format(Locale.US, "0:%02d.%d", tenths / 10, tenths % 10)
-        }
-        val total = (value + 999) / 1000
-        return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
     }
 
     private fun sideName(color: Int) = if (color == WHITE) "White" else "Black"
@@ -1052,6 +1043,9 @@ class GameActivity : Activity() {
 
     private fun persist(finished: Boolean) {
         if (moveHistory.isEmpty()) return
+        val remaining = clock
+        val savedWhite = if (control.timed && remaining != null) remaining.remaining(WHITE).coerceAtLeast(0L) else -1L
+        val savedBlack = if (control.timed && remaining != null) remaining.remaining(BLACK).coerceAtLeast(0L) else -1L
         val archived = ArchivedGame(
             id = gameId,
             moves = moveHistory.toIntArray(),
@@ -1064,7 +1058,9 @@ class GameActivity : Activity() {
             humanColor = humanColor,
             savedAt = System.currentTimeMillis(),
             finished = finished,
-            timeControl = control.key
+            timeControl = control.key,
+            whiteMs = savedWhite,
+            blackMs = savedBlack
         )
         store.save(archived)
     }
@@ -1113,7 +1109,11 @@ class GameActivity : Activity() {
             board.setLastMove(Mv.from(last), Mv.to(last))
         }
 
-        clock = if (control.timed) GameClock(control, game.side).also { it.start(SystemClock.uptimeMillis()) } else null
+        clock = if (control.timed) {
+            GameClock(control, game.side, archived.whiteMs, archived.blackMs).also {
+                it.start(SystemClock.uptimeMillis())
+            }
+        } else null
     }
 
     private fun openReview() {

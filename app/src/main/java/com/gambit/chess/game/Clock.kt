@@ -1,5 +1,7 @@
 package com.gambit.chess.game
 
+import java.util.Locale
+
 /** A time control: a base time per side and the increment added after each move. */
 data class TimeControl(
     val key: String,
@@ -25,11 +27,23 @@ data class TimeControl(
 /**
  * Two countdown clocks driven by the frame's wall clock: only the side to move is charged,
  * the increment is added to the side that just moved, and a side that reaches zero flags.
+ * A clock restored from a saved game begins with the times that were stored for each side
+ * instead of the control's full base; a negative saved time means nothing was stored.
  */
-class GameClock(val control: TimeControl, startSide: Int) {
+class GameClock(
+    val control: TimeControl,
+    startSide: Int,
+    whiteMs: Long = -1L,
+    blackMs: Long = -1L
+) {
 
-    private val ms = LongArray(2) {
-        if (control.timed) control.baseSeconds * 1000L else 0L
+    private val ms = LongArray(2) { index ->
+        if (!control.timed) {
+            0L
+        } else {
+            val saved = if (index == 0) whiteMs else blackMs
+            if (saved >= 0L) saved else control.baseSeconds * 1000L
+        }
     }
     private var activeIndex = if (startSide == WHITE) 0 else 1
     private var running = false
@@ -92,4 +106,15 @@ class GameClock(val control: TimeControl, startSide: Int) {
         ms[activeIndex] -= dt
         last = now
     }
+}
+
+/** Formats remaining milliseconds the way the clocks show them: tenths under twenty seconds. */
+fun formatClockMs(ms: Long): String {
+    val value = ms.coerceAtLeast(0L)
+    if (value < 20_000) {
+        val tenths = value / 100
+        return String.format(Locale.US, "0:%02d.%d", tenths / 10, tenths % 10)
+    }
+    val total = (value + 999) / 1000
+    return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
 }

@@ -40,7 +40,10 @@ and a flag ends the game. A Pause pill on the game screen stops both clocks and 
 the board for as long as it is on: the pill turns into Resume, a paused game can be
 neither moved nor flagged, and resuming hands the clock back to the side to move with
 the increments exactly as they were. Pausing is only offered while a game is running and
-the engine is not thinking.
+the engine is not thinking. An unfinished game keeps both clocks when it is left and
+resumed from the Library: the remaining time of each side is saved with the game, shown on
+the library row, and the clock continues from exactly where it stopped with its increments
+unchanged; older saved games without times start from the time control's full base.
 
 **Review** — the same engine scores every position of a finished game. Each move is
 compared with the best move found on the same scale and classified as best, good,

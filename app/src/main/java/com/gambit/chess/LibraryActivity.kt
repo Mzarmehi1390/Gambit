@@ -16,6 +16,7 @@ import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PgnShare
+import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
@@ -195,6 +196,19 @@ class LibraryActivity : Activity() {
                 setPadding(0, dpi(6f), 0, 0)
             }
         )
+        if (g.resumable && g.whiteMs >= 0L && g.blackMs >= 0L) {
+            c.addView(
+                label(
+                    "Clock  White ${formatClockMs(g.whiteMs)} · Black ${formatClockMs(g.blackMs)}",
+                    10f,
+                    Palette.accent,
+                    "sans-serif-medium",
+                    0.02f
+                ).apply {
+                    setPadding(0, dpi(4f), 0, 0)
+                }
+            )
+        }
         c.addView(
             label(dateText(g.savedAt), 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
                 setPadding(0, dpi(4f), 0, 0)
