@@ -110,10 +110,13 @@ class ChipRow(
 
     init {
         orientation = HORIZONTAL
+        // Read the size before the loop: inside TextView.apply { } the name textSize
+        // would refer to that TextView's own size in pixels, not to this row's setting.
+        val size = textSize
         for (i in labels.indices) {
             val chip = TextView(context).apply {
                 text = labels[i]
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 letterSpacing = 0.04f
                 gravity = Gravity.CENTER

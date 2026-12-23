@@ -70,8 +70,11 @@ internal object Camera3D {
     const val NEAR = 0.5f
     const val FAR = 90f
 
-    /** Radius that has to stay in view: the board corners plus the tallest piece. */
-    private const val RADIUS = 6.1f
+    /**
+     * Radius that has to stay in view. It is the board half diagonal plus a little room,
+     * so the board fills the width of the view instead of floating in the middle of it.
+     */
+    private const val RADIUS = 5.05f
 
     fun distance(aspect: Float): Float {
         val halfV = Math.toRadians(FOV / 2.0)
