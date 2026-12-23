@@ -1,11 +1,15 @@
 package com.gambit.chess
 
+import com.gambit.chess.data.Achievement
+import com.gambit.chess.data.AchievementLog
+import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.ArchiveCodec
 import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.DrillGoal
 import com.gambit.chess.data.EndgameProgress
 import com.gambit.chess.data.EndgameRules
 import com.gambit.chess.data.Endgames
+import com.gambit.chess.data.GameFacts
 import com.gambit.chess.data.OpeningProgress
 import com.gambit.chess.data.OpeningTrainer
 import com.gambit.chess.data.Openings
@@ -1191,5 +1195,106 @@ class EndgameTest {
         val decoded = EndgameProgress.decode(EndgameProgress.encode(best))
         assertEquals(5, decoded["queen-mate"])
         assertTrue(EndgameProgress.decode("").isEmpty())
+    }
+}
+
+class AchievementTest {
+
+    @Test
+    fun theSixAchievementsAreListed() {
+        assertEquals(6, Achievement.ALL.size)
+        assertEquals(6, Achievement.ALL.map { it.id }.toSet().size)
+        for (a in Achievement.ALL) {
+            assertTrue(a.title.isNotEmpty())
+            assertTrue(a.condition.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun aFirstWinOnEasyEarnsTheFirstWinOnly() {
+        val earned = Achievements.fromGame(
+            GameFacts(aiGame = true, won = true, difficulty = "Easy", mate = false, playerMoves = 30)
+        )
+        assertTrue(earned.contains(Achievement.FIRST_WIN.id))
+        assertFalse(earned.contains(Achievement.HARD_WIN.id))
+        assertFalse(earned.contains(Achievement.QUICK_MATE.id))
+    }
+
+    @Test
+    fun aWinOnHardEarnsTheHardWin() {
+        val earned = Achievements.fromGame(
+            GameFacts(aiGame = true, won = true, difficulty = "Hard", mate = false, playerMoves = 30)
+        )
+        assertTrue(earned.contains(Achievement.FIRST_WIN.id))
+        assertTrue(earned.contains(Achievement.HARD_WIN.id))
+    }
+
+    @Test
+    fun aQuickMateIsReadFromThePlayersOwnMoves() {
+        val quick = Achievements.fromGame(
+            GameFacts(aiGame = true, won = true, difficulty = "Medium", mate = true, playerMoves = 10)
+        )
+        assertTrue(quick.contains(Achievement.QUICK_MATE.id))
+
+        val slow = Achievements.fromGame(
+            GameFacts(aiGame = true, won = true, difficulty = "Medium", mate = true, playerMoves = 11)
+        )
+        assertFalse(slow.contains(Achievement.QUICK_MATE.id))
+
+        val lost = Achievements.fromGame(
+            GameFacts(aiGame = true, won = false, difficulty = "Medium", mate = true, playerMoves = 10)
+        )
+        assertFalse(lost.contains(Achievement.QUICK_MATE.id))
+
+        val local = Achievements.fromGame(
+            GameFacts(aiGame = false, won = true, difficulty = "Hard", mate = true, playerMoves = 5)
+        )
+        assertTrue(local.isEmpty())
+    }
+
+    @Test
+    fun playerMovesCountsOnlyThePlayersOwnMoves() {
+        assertEquals(11, Achievements.playerMoves(21, true))
+        assertEquals(10, Achievements.playerMoves(20, true))
+        assertEquals(10, Achievements.playerMoves(20, false))
+        assertEquals(10, Achievements.playerMoves(21, false))
+    }
+
+    @Test
+    fun thePuzzleAchievementsFollowTheStoredProgress() {
+        assertTrue(Achievements.fromPuzzles(PuzzleState()).isEmpty())
+        assertTrue(Achievements.fromPuzzles(PuzzleState(streak = 7, best = 7)).contains(Achievement.WEEK_STREAK.id))
+        assertFalse(Achievements.fromPuzzles(PuzzleState(streak = 6, best = 6)).contains(Achievement.WEEK_STREAK.id))
+        assertTrue(Achievements.fromPuzzles(PuzzleState(solved = 100, best = 3)).contains(Achievement.HUNDRED_PUZZLES.id))
+        assertFalse(Achievements.fromPuzzles(PuzzleState(solved = 99, best = 3)).contains(Achievement.HUNDRED_PUZZLES.id))
+    }
+
+    @Test
+    fun aLearnedLineEarnsTheOpeningAchievement() {
+        val opening = Openings.ALL[0]
+        val playerMoves = opening.moves.indices.count { (it % 2 == 0) == opening.trainWhite }
+        assertFalse(Achievements.fromOpenings(emptyMap()).contains(Achievement.LINE_LEARNED.id))
+        assertFalse(
+            Achievements.fromOpenings(mapOf(opening.id to playerMoves - 1)).contains(Achievement.LINE_LEARNED.id)
+        )
+        assertTrue(
+            Achievements.fromOpenings(mapOf(opening.id to playerMoves)).contains(Achievement.LINE_LEARNED.id)
+        )
+    }
+
+    @Test
+    fun anAchievementKeepsTheDayItWasEarned() {
+        var log = AchievementLog.award(emptyMap(), listOf(Achievement.FIRST_WIN.id), 1000L)
+        assertEquals(1000L, log[Achievement.FIRST_WIN.id])
+
+        log = AchievementLog.award(log, listOf(Achievement.FIRST_WIN.id, Achievement.HARD_WIN.id), 5000L)
+        assertEquals(1000L, log[Achievement.FIRST_WIN.id])
+        assertEquals(5000L, log[Achievement.HARD_WIN.id])
+
+        val decoded = AchievementLog.decode(AchievementLog.encode(log))
+        assertEquals(1000L, decoded[Achievement.FIRST_WIN.id])
+        assertEquals(5000L, decoded[Achievement.HARD_WIN.id])
+        assertTrue(AchievementLog.decode("").isEmpty())
+        assertTrue(AchievementLog.decode("junk").isEmpty())
     }
 }

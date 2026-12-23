@@ -102,6 +102,21 @@ class GameStore(context: Context) {
         prefs.edit().putString(KEY_ENDGAMES, EndgameProgress.encode(best)).apply()
     }
 
+    // ---------------------------------------------------------------- achievements
+
+    /** The achievements earned, and the day each one was earned. */
+    fun achievements(): Map<String, Long> =
+        AchievementLog.decode(prefs.getString(KEY_ACHIEVEMENTS, "") ?: "")
+
+    fun awardAchievements(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val current = achievements()
+        val next = AchievementLog.award(current, ids, System.currentTimeMillis())
+        if (next.size != current.size) {
+            prefs.edit().putString(KEY_ACHIEVEMENTS, AchievementLog.encode(next)).apply()
+        }
+    }
+
     // ---------------------------------------------------------------- preferences
 
     var boardTheme: Int
@@ -169,6 +184,7 @@ class GameStore(context: Context) {
         private const val KEY_PIECE_MATERIAL = "piece_material"
         private const val KEY_QUALITY = "quality"
         private const val KEY_ENDGAMES = "endgames"
+        private const val KEY_ACHIEVEMENTS = "achievements"
         private const val KEY_TIME_CONTROL = "time_control"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"

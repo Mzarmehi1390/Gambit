@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Opening
 import com.gambit.chess.data.OpeningProgress
@@ -300,7 +301,9 @@ class OpeningsActivity : Activity() {
         board.clearHint()
 
         val progress = store.openingProgress()
-        store.saveOpeningProgress(OpeningProgress.record(progress, t.opening.id, t.correct))
+        val updated = OpeningProgress.record(progress, t.opening.id, t.correct)
+        store.saveOpeningProgress(updated)
+        store.awardAchievements(Achievements.fromOpenings(updated))
 
         refresh()
         if (wasBook) advance()

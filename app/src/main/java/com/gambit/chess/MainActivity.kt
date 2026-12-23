@@ -242,6 +242,16 @@ class MainActivity : Activity() {
                 ) { startActivity(Intent(this, AnalysisActivity::class.java)) }
             )
         )
+        grid.addView(
+            gridRow(
+                tile(
+                    icon = R.drawable.ic_medal,
+                    heading = "Achievements",
+                    line = "What you have earned on this device",
+                    tint = Palette.mint
+                ) { startActivity(Intent(this, AchievementsActivity::class.java)) }
+            )
+        )
         return grid
     }
 

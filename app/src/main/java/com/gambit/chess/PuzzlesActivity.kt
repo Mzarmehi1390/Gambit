@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Puzzle
 import com.gambit.chess.data.PuzzleProgress
@@ -308,6 +309,7 @@ class PuzzlesActivity : Activity() {
             val next = PuzzleProgress.afterSolve(before, today)
             store.savePuzzleState(next)
         }
+        store.awardAchievements(Achievements.fromPuzzles(store.puzzleState()))
         paintStreak()
     }
 
