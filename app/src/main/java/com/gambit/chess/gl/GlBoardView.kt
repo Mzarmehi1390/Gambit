@@ -23,6 +23,7 @@ import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
 import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.floor
@@ -62,7 +63,7 @@ internal class MoveAnim(
 /** The piece under the finger while it is dragged above the board. */
 internal class DragPiece(val square: Int, val x: Float, val z: Float)
 
-/** The camera the 3D board looks through: one fixed three-quarter view per side. */
+/** The camera the 3D board looks through: an orbit around the middle of the board. */
 internal object Camera3D {
     const val FOV = 42f
     const val PITCH = 52.0
@@ -70,23 +71,32 @@ internal object Camera3D {
     const val NEAR = 0.5f
     const val FAR = 90f
 
+    const val MIN_PITCH = 35f
+    const val MAX_PITCH = 80f
+    const val MIN_ZOOM = 0.75f
+    const val MAX_ZOOM = 1.8f
+
     /**
      * Radius that has to stay in view. It is the board half diagonal plus a little room,
      * so the board fills the width of the view instead of floating in the middle of it.
      */
     private const val RADIUS = 5.05f
 
-    fun distance(aspect: Float): Float {
+    fun clampPitch(value: Float): Float = value.coerceIn(MIN_PITCH, MAX_PITCH)
+
+    fun clampZoom(value: Float): Float = value.coerceIn(MIN_ZOOM, MAX_ZOOM)
+
+    fun distance(aspect: Float, zoom: Float): Float {
         val halfV = Math.toRadians(FOV / 2.0)
         val halfH = atan(tan(halfV) * aspect)
         val half = min(halfV, halfH)
-        return (RADIUS / sin(half)).toFloat()
+        return (RADIUS / sin(half)).toFloat() / zoom.coerceAtLeast(0.1f)
     }
 
-    fun eye(aspect: Float, flipped: Boolean): FloatArray {
-        val d = distance(aspect)
-        val pitch = Math.toRadians(PITCH)
-        val azimuth = Math.toRadians(if (flipped) 180.0 else 0.0)
+    fun eye(aspect: Float, azimuthDeg: Float, pitchDeg: Float, zoom: Float): FloatArray {
+        val d = distance(aspect, zoom)
+        val pitch = Math.toRadians(clampPitch(pitchDeg).toDouble())
+        val azimuth = Math.toRadians(azimuthDeg.toDouble())
         return floatArrayOf(
             (d * cos(pitch) * sin(azimuth)).toFloat(),
             (TARGET_Y + d * sin(pitch)).toFloat(),
@@ -94,8 +104,14 @@ internal object Camera3D {
         )
     }
 
-    fun viewMatrix(out: FloatArray, aspect: Float, flipped: Boolean) {
-        val e = eye(aspect, flipped)
+    fun viewMatrix(
+        out: FloatArray,
+        aspect: Float,
+        azimuthDeg: Float,
+        pitchDeg: Float,
+        zoom: Float
+    ) {
+        val e = eye(aspect, azimuthDeg, pitchDeg, zoom)
         Matrix.setLookAtM(out, 0, e[0], e[1], e[2], 0f, TARGET_Y, 0f, 0f, 1f, 0f)
     }
 }
@@ -157,6 +173,37 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         private set
 
     @Volatile
+    internal var cameraAzimuth = 0f
+        private set
+
+    @Volatile
+    internal var cameraPitch = Camera3D.PITCH.toFloat()
+        private set
+
+    @Volatile
+    internal var cameraZoom = 1f
+        private set
+
+    private var orbiting = false
+    private var orbitX = 0f
+    private var orbitY = 0f
+    private var lastTapTime = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+
+    /** Two fingers zoom the board; the orbit keeps the camera inside its limits. */
+    private val scaleDetector = android.view.ScaleGestureDetector(
+        context,
+        object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+                cameraZoom = Camera3D.clampZoom(cameraZoom * detector.scaleFactor)
+                requestRender()
+                return true
+            }
+        }
+    )
+
+    @Volatile
     internal var boardFinish: Material = Material.WOOD
         private set
 
@@ -193,6 +240,7 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         get() = flip
         set(value) {
             flip = value
+            cameraAzimuth = if (value) 180f else 0f
             publish()
         }
 
@@ -358,9 +406,19 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!interactiveValue) return false
+        scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> onPress(event)
-            MotionEvent.ACTION_MOVE -> onDrag(event)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // A second finger takes over: the piece goes back and the pinch zooms.
+                dragging = false
+                dragSquare = -1
+                drag = null
+                orbiting = false
+                requestRender()
+            }
+            MotionEvent.ACTION_MOVE -> onTouchMove(event)
+            MotionEvent.ACTION_POINTER_UP -> orbiting = false
             MotionEvent.ACTION_UP -> onRelease(event)
             MotionEvent.ACTION_CANCEL -> onRelease(null)
         }
@@ -369,6 +427,7 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
 
     private fun onPress(event: MotionEvent) {
         val st = gameState ?: return
+        orbiting = false
         if (promoOptions.isNotEmpty()) {
             pickPromotion(event.x, event.y)
             return
@@ -379,7 +438,12 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         dragSquare = -1
 
         val square = squareAt(event.x, event.y)
-        if (square < 0) return
+        if (square < 0) {
+            orbitX = event.x
+            orbitY = event.y
+            orbiting = true
+            return
+        }
 
         if (selected >= 0) {
             val move = targets.firstOrNull { Mv.to(it) == square }
@@ -404,32 +468,72 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         } else {
             selected = -1
             targets = emptyList()
+            // Nothing of ours under the finger: the board can be turned from here.
+            orbitX = event.x
+            orbitY = event.y
+            orbiting = true
         }
         publish()
     }
 
-    /** Once the finger travels past the touch slop the piece is picked up and follows it. */
-    private fun onDrag(event: MotionEvent) {
-        if (dragSquare < 0) return
-        if (!dragging) {
-            val dx = event.x - dragStartX
-            val dy = event.y - dragStartY
-            if (dx * dx + dy * dy > touchSlop * touchSlop) dragging = true
+    /**
+     * One finger on a piece picks it up and carries it; one finger on empty board turns the
+     * camera. Two fingers zoom instead of either.
+     */
+    private fun onTouchMove(event: MotionEvent) {
+        if (scaleDetector.isInProgress) return
+
+        if (dragSquare >= 0) {
+            if (!dragging) {
+                val dx = event.x - dragStartX
+                val dy = event.y - dragStartY
+                if (dx * dx + dy * dy > touchSlop * touchSlop) dragging = true
+            }
+            if (!dragging) return
+            val point = boardPoint(event.x, event.y) ?: return
+            drag = DragPiece(dragSquare, point[0], point[1])
+            requestRender()
+            return
         }
-        if (!dragging) return
-        val point = boardPoint(event.x, event.y) ?: return
-        drag = DragPiece(dragSquare, point[0], point[1])
-        requestRender()
+
+        if (orbiting) {
+            val dx = event.x - orbitX
+            val dy = event.y - orbitY
+            orbitX = event.x
+            orbitY = event.y
+            cameraAzimuth = (cameraAzimuth - dx * 0.18f) % 360f
+            cameraPitch = Camera3D.clampPitch(cameraPitch - dy * 0.12f)
+            requestRender()
+        }
     }
 
     private fun onRelease(event: MotionEvent?) {
         if (event != null) performClick()
         val wasDragging = dragging
+        val wasOrbiting = orbiting
         dragging = false
+        orbiting = false
         dragSquare = -1
         drag = null
 
-        if (!wasDragging || event == null) {
+        if (event != null && !wasDragging && !wasOrbiting) {
+            // A second quick tap on the same spot puts the camera back to its default view.
+            val now = SystemClock.uptimeMillis()
+            val slop = 0.1f * min(width, height)
+            val repeat = now - lastTapTime < 320L &&
+                abs(event.x - lastTapX) < slop &&
+                abs(event.y - lastTapY) < slop
+            if (repeat) {
+                resetCamera()
+                lastTapTime = 0L
+            } else {
+                lastTapTime = now
+                lastTapX = event.x
+                lastTapY = event.y
+            }
+        }
+
+        if (wasOrbiting || !wasDragging || event == null) {
             requestRender()
             return
         }
@@ -451,6 +555,14 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         }
         skipNextAnimation = true
         commit(move)
+    }
+
+    /** Back to the default three-quarter view of the side that is playing. */
+    fun resetCamera() {
+        cameraAzimuth = if (flip) 180f else 0f
+        cameraPitch = Camera3D.PITCH.toFloat()
+        cameraZoom = 1f
+        requestRender()
     }
 
     override fun performClick(): Boolean {
@@ -503,7 +615,7 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         val projection = FloatArray(16)
         val view = FloatArray(16)
         Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
-        Camera3D.viewMatrix(view, aspect, flip)
+        Camera3D.viewMatrix(view, aspect, cameraAzimuth, cameraPitch, cameraZoom)
         val out = FloatArray(16)
         Matrix.multiplyMM(out, 0, projection, 0, view, 0)
         return out
@@ -752,9 +864,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
 
         val aspect = surfaceW.toFloat() / surfaceH.toFloat()
         Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
-        Camera3D.viewMatrix(viewMatrix, aspect, view.flip)
+        Camera3D.viewMatrix(viewMatrix, aspect, view.cameraAzimuth, view.cameraPitch, view.cameraZoom)
         Matrix.multiplyMM(viewProjection, 0, projection, 0, viewMatrix, 0)
-        val eye = Camera3D.eye(aspect, view.flip)
+        val eye = Camera3D.eye(aspect, view.cameraAzimuth, view.cameraPitch, view.cameraZoom)
 
         GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(aPos)
