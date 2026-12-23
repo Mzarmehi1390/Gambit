@@ -61,7 +61,10 @@ pieces (five surfaces of revolution, the knight swept along a curved spine). Sel
 legal-move markers, the last move and check are painted onto the board surface. Both
 boards read the same `GameState`, so switching never touches the game, the clocks or the
 engine; the choice is remembered, and the switch is hidden when the device has no
-OpenGL ES 2.0.
+OpenGL ES 2.0. Dragging where there is no piece orbits the board, two fingers zoom it,
+a double tap returns to the default three-quarter view, and the flip button orbits to the
+other side. Pitch stays between 35° and 80° and the zoom between its near and far limit,
+so the board can never be turned over.
 
 **Motion** — a move on the 3D board lifts off its square, arcs over the board and settles
 on the target; a captured piece keeps its square until the moving piece lands, then it
