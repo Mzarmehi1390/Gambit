@@ -1,6 +1,7 @@
 package com.gambit.chess
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -9,10 +10,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -43,7 +49,6 @@ import com.gambit.chess.game.colorOf
 import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.game.san
 import com.gambit.chess.game.typeOf
-import com.gambit.chess.ui.AvatarView
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.BoardSurface
@@ -61,11 +66,14 @@ import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.title
 import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
 
 private enum class Mode { TWO_PLAYERS, VS_AI }
 
 /**
- * The game screen: board, clocks, move strip, engine and the result card. Started by the
+ * The game screen: the board edge to edge between two slim floating player plates, one
+ * bottom dock of controls, the move line, the engine and the result card. Started by the
  * setup screen — or by the library, to resume a game that was left unfinished.
  */
 class GameActivity : Activity() {
@@ -96,6 +104,11 @@ class GameActivity : Activity() {
 
     private lateinit var store: GameStore
 
+    private lateinit var root: FrameLayout
+    private lateinit var column: LinearLayout
+    private lateinit var spacerTop: View
+    private lateinit var spacerBottom: View
+
     private lateinit var boardHost: FrameLayout
     private lateinit var board2d: BoardView
     private var board3d: GlBoardView? = null
@@ -110,23 +123,21 @@ class GameActivity : Activity() {
     private lateinit var moveScroll: HorizontalScrollView
     private lateinit var moveText: TextView
 
-    private lateinit var topAvatar: AvatarView
     private lateinit var topName: TextView
-    private lateinit var topSub: TextView
     private lateinit var topCaptured: CapturedRow
     private lateinit var topClock: TextView
 
-    private lateinit var bottomAvatar: AvatarView
     private lateinit var bottomName: TextView
-    private lateinit var bottomSub: TextView
     private lateinit var bottomCaptured: CapturedRow
     private lateinit var bottomClock: TextView
 
+    private lateinit var pauseButton: IconButton
     private lateinit var undoButton: IconButton
     private lateinit var hintButton: IconButton
-    private lateinit var pauseButton: TextView
+    private lateinit var flipButton: IconButton
 
-    private lateinit var overlay: View
+    private lateinit var overlay: FrameLayout
+    private lateinit var overlayCard: View
     private lateinit var overlayTitle: TextView
     private lateinit var overlayDetail: TextView
     private lateinit var overlayNote: TextView
@@ -159,6 +170,7 @@ class GameActivity : Activity() {
         PieceArt.material = Material.byIndex(store.pieceMaterial)
 
         setContentView(buildUi())
+        root.post { fitBoard() }
         applyBoard()
 
         val resumeId = intent.getLongExtra(EXTRA_RESUME_ID, 0L)
@@ -214,14 +226,29 @@ class GameActivity : Activity() {
     // ---------------------------------------------------------------- layout
 
     private fun buildUi(): View {
-        val column = LinearLayout(this).apply {
+        column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(10f))
+            setPadding(0, dpi(5f), 0, dpi(3f))
         }
 
-        column.addView(buildHeader())
-        column.addView(buildPlayerCard(true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
-        column.addView(buildStatusLine(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(22f)))
+        column.addView(
+            buildHeader(),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(38f)).also {
+                it.setMargins(dpi(12f), 0, dpi(12f), 0)
+            }
+        )
+
+        // The spare height is shared evenly above and below the board, so the board with
+        // its two floating plates stays centred between the header and the dock.
+        spacerTop = View(this)
+        column.addView(spacerTop, LinearLayout.LayoutParams(1, 0, 1f))
+
+        column.addView(
+            buildPlayerPlate(true),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)).also {
+                it.setMargins(dpi(12f), 0, dpi(12f), dpi(4f))
+            }
+        )
 
         board2d = BoardView(this)
         board2d.onMove = { move -> onBoardMove(move) }
@@ -232,13 +259,38 @@ class GameActivity : Activity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         board = board2d
-        column.addView(boardHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        column.addView(
+            boardHost,
+            LinearLayout.LayoutParams(dpi(200f), dpi(200f)).also {
+                it.gravity = Gravity.CENTER_HORIZONTAL
+                it.setMargins(0, dpi(2f), 0, dpi(4f))
+            }
+        )
 
-        column.addView(buildPlayerCard(false), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
-        column.addView(buildActionBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(54f)))
-        column.addView(buildMoveStrip(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(30f)))
+        column.addView(
+            buildPlayerPlate(false),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)).also {
+                it.setMargins(dpi(12f), 0, dpi(12f), 0)
+            }
+        )
+        column.addView(
+            buildMoveStrip(),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(18f)).also {
+                it.setMargins(dpi(14f), dpi(2f), dpi(14f), 0)
+            }
+        )
 
-        val root = FrameLayout(this)
+        spacerBottom = View(this)
+        column.addView(spacerBottom, LinearLayout.LayoutParams(1, 0, 1f))
+
+        column.addView(
+            buildDock(),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)).also {
+                it.setMargins(dpi(12f), 0, dpi(12f), 0)
+            }
+        )
+
+        root = FrameLayout(this)
         root.addView(
             screenRoot(column),
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -248,14 +300,40 @@ class GameActivity : Activity() {
             overlay,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+        root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (l != ol || t != ot || r != or || b != ob) fitBoard()
+        }
         return root
+    }
+
+    /**
+     * Keeps the board a square that fills the width: on a tall screen the spare height goes
+     * to the spacers around the board, on a short one the board shrinks to fit.
+     */
+    private fun fitBoard() {
+        if (!::root.isInitialized || root.width <= 0 || root.height <= 0) return
+        var fixed = column.paddingTop + column.paddingBottom
+        for (i in 0 until column.childCount) {
+            val child = column.getChildAt(i)
+            if (child === boardHost || child === spacerTop || child === spacerBottom) continue
+            val lp = child.layoutParams as LinearLayout.LayoutParams
+            fixed += lp.topMargin + lp.bottomMargin + (if (lp.height > 0) lp.height else child.measuredHeight)
+        }
+        val boardLp = boardHost.layoutParams as LinearLayout.LayoutParams
+        fixed += boardLp.topMargin + boardLp.bottomMargin
+        val side = min(root.width, max(dpi(140f), root.height - fixed))
+        if (boardLp.width != side || boardLp.height != side) {
+            boardLp.width = side
+            boardLp.height = side
+            boardLp.gravity = Gravity.CENTER_HORIZONTAL
+            boardHost.layoutParams = boardLp
+        }
     }
 
     private fun buildHeader(): View {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dpi(8f))
         }
 
         val back = IconButton(this, R.drawable.ic_back, Palette.text)
@@ -265,11 +343,23 @@ class GameActivity : Activity() {
 
         val titles = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(10f), 0, 0, 0)
+            setPadding(dpi(10f), 0, dpi(6f), 0)
         }
-        modeChip = label("", 8.5f, Palette.accent, "sans-serif-medium", 0.22f)
+        modeChip = label("", 8.5f, Palette.accent, "sans-serif-medium", 0.20f).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        statusText = label("", 11.5f, Palette.textDim, "sans-serif-medium", 0.05f).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
         titles.addView(modeChip)
-        titles.addView(title("GAMBIT", 16f, Palette.text, 0.22f))
+        titles.addView(
+            statusText,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.topMargin = dpi(2f)
+            }
+        )
         header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         glAvailable = GlSupport.available(this)
@@ -278,7 +368,7 @@ class GameActivity : Activity() {
         modeButton.contentDescription = "Switch between the 2D and the 3D board"
         modeButton.visibility = if (glAvailable) View.VISIBLE else View.GONE
         modeButton.setOnClickListener { toggleBoardMode() }
-        header.addView(modeButton, LinearLayout.LayoutParams(dpi(36f), dpi(36f)).also { it.rightMargin = dpi(8f) })
+        header.addView(modeButton, LinearLayout.LayoutParams(dpi(36f), dpi(36f)).also { it.rightMargin = dpi(6f) })
 
         val newButton = IconButton(this, R.drawable.ic_new, Palette.text)
         newButton.contentDescription = "New game"
@@ -291,170 +381,177 @@ class GameActivity : Activity() {
         return header
     }
 
-    private fun buildPlayerCard(opponent: Boolean): View {
-        val row = LinearLayout(this).apply {
+    private fun buildPlayerPlate(opponent: Boolean): View {
+        val plate = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Palette.card, 16f, Color.argb(18, 255, 255, 255), 1f)
-            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+            background = rounded(Palette.card, 15f, Color.argb(22, 255, 255, 255), 1f)
+            setPadding(dpi(12f), 0, dpi(8f), 0)
         }
 
-        val avatar = AvatarView(this)
-        row.addView(avatar, LinearLayout.LayoutParams(dpi(34f), dpi(34f)))
-
-        val names = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpi(10f), 0, dpi(4f), 0)
+        val name = label("", 13.5f, Palette.text, "sans-serif-medium", 0.02f).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dpi(96f)
         }
-        val name = this.label("", 13f, Palette.text, "sans-serif-medium", 0.02f)
-        val sub = this.label("", 9.5f, Palette.textDim, "sans-serif", 0.04f)
-        names.addView(name)
-        names.addView(sub)
-        row.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        plate.addView(
+            name,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.rightMargin = dpi(4f)
+            }
+        )
 
         val captured = CapturedRow(this)
-        row.addView(captured, LinearLayout.LayoutParams(0, dpi(20f), 0.85f))
+        plate.addView(
+            captured,
+            LinearLayout.LayoutParams(0, dpi(20f), 1f).also {
+                it.leftMargin = dpi(6f)
+                it.rightMargin = dpi(8f)
+            }
+        )
 
         val clockView = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("monospace", Typeface.BOLD)
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
             setTextColor(Palette.textDim)
             includeFontPadding = false
+            setPadding(dpi(9f), dpi(5f), dpi(9f), dpi(5f))
+            background = rounded(Palette.cardHi, 10f)
+            minWidth = dpi(58f)
         }
-        row.addView(clockView, LinearLayout.LayoutParams(dpi(50f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        plate.addView(
+            clockView,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
 
         if (opponent) {
-            topAvatar = avatar
             topName = name
-            topSub = sub
             topCaptured = captured
             topClock = clockView
-            avatar.ringColor = Palette.coral
         } else {
-            bottomAvatar = avatar
             bottomName = name
-            bottomSub = sub
             bottomCaptured = captured
             bottomClock = clockView
-            avatar.ringColor = Palette.mint
         }
-
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dpi(3f), 0, dpi(3f))
-        }
-        wrap.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        return wrap
+        return plate
     }
 
-    private fun buildStatusLine(): View {
-        statusText = label("", 10.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
-            gravity = Gravity.CENTER
-        }
-        return statusText
-    }
-
-    private fun buildActionBar(): View {
-        val bar = LinearLayout(this).apply {
+    private fun buildDock(): View {
+        val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dpi(4f), 0, dpi(4f))
+            background = rounded(Palette.card, 24f, Color.argb(22, 255, 255, 255), 1f)
+            setPadding(dpi(8f), dpi(5f), dpi(8f), dpi(5f))
         }
 
-        undoButton = IconButton(this, R.drawable.ic_undo, Palette.text)
-        undoButton.contentDescription = "Undo move"
-        undoButton.setOnClickListener { undoMove() }
-        hintButton = IconButton(this, R.drawable.ic_hint, Palette.text)
-        hintButton.contentDescription = "Hint"
-        hintButton.setOnClickListener { showHint() }
-        val flipButton = IconButton(this, R.drawable.ic_flip, Palette.text)
-        flipButton.contentDescription = "Flip board"
-        flipButton.setOnClickListener {
-            flipped = !flipped
-            board.flipped = flipped
-            refreshUi()
+        pauseButton = IconButton(this, R.drawable.ic_pause, Palette.text).apply {
+            contentDescription = "Pause the game"
+            setOnClickListener { togglePause() }
         }
-        val resignButton = IconButton(this, R.drawable.ic_flag, Palette.text)
-        resignButton.contentDescription = "Resign"
-        resignButton.setOnClickListener { resign() }
-
-        val buttons = listOf(undoButton, hintButton, flipButton)
-        for (b in buttons) {
-            val lp = LinearLayout.LayoutParams(0, dpi(44f), 1f)
-            lp.rightMargin = dpi(8f)
-            lp.leftMargin = dpi(2f)
-            bar.addView(b, lp)
+        undoButton = IconButton(this, R.drawable.ic_undo, Palette.text).apply {
+            contentDescription = "Undo move"
+            setOnClickListener { undoMove() }
         }
-
-        pauseButton = pill("Pause", false)
-        pauseButton.setOnClickListener { togglePause() }
-        bar.addView(
-            pauseButton,
-            LinearLayout.LayoutParams(0, dpi(40f), 1.35f).also {
-                it.rightMargin = dpi(8f)
-                it.leftMargin = dpi(2f)
+        hintButton = IconButton(this, R.drawable.ic_hint, Palette.text).apply {
+            contentDescription = "Hint"
+            setOnClickListener { showHint() }
+        }
+        flipButton = IconButton(this, R.drawable.ic_flip, Palette.text).apply {
+            contentDescription = "Flip board"
+            setOnClickListener {
+                flipped = !flipped
+                board.flipped = flipped
+                refreshUi()
             }
-        )
+        }
+        val resignButton = IconButton(this, R.drawable.ic_flag, Palette.text).apply {
+            contentDescription = "Resign"
+            setOnClickListener { confirmResign() }
+        }
 
-        val resignLp = LinearLayout.LayoutParams(0, dpi(44f), 1f)
-        resignLp.rightMargin = dpi(8f)
-        resignLp.leftMargin = dpi(2f)
-        bar.addView(resignButton, resignLp)
-        return bar
+        val buttons = listOf(pauseButton, undoButton, hintButton, flipButton, resignButton)
+        for (b in buttons) {
+            springPress(b)
+            dock.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+        return dock
     }
 
-    private fun buildMoveStrip(): View {
-        moveScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(0, dpi(4f), 0, 0)
-            background = rounded(Palette.card, 10f)
+    /** The springy answer the dock buttons give to a finger: a dip, then a bounce back. */
+    private fun springPress(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (v.isEnabled) {
+                        v.animate().cancel()
+                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(80L)
+                            .setInterpolator(DecelerateInterpolator()).start()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().cancel()
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(300L)
+                        .setInterpolator(OvershootInterpolator(3f)).start()
+                    if (event.actionMasked == MotionEvent.ACTION_UP && v.isEnabled && Haptics.enabled) {
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                }
+            }
+            false
         }
-        moveText = label("", 10.5f, Palette.textDim, "monospace", 0.02f).apply {
-            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
-            maxLines = 1
-        }
-        moveScroll.addView(
-            moveText,
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        return moveScroll
     }
 
-    private fun buildOverlay(): View {
+    /** A quick dip and bounce for the pause button when its state changes. */
+    private fun pulse(view: View) {
+        view.animate().cancel()
+        view.animate().scaleX(0.84f).scaleY(0.84f).setDuration(70L).setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(300L)
+                    .setInterpolator(OvershootInterpolator(2.5f)).start()
+            }
+            .start()
+    }
+
+    private fun buildOverlay(): FrameLayout {
         val frame = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(215, 5, 8, 12))
             visibility = View.GONE
             isClickable = true
+            alpha = 0f
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dpi(22f), dpi(24f), dpi(22f), dpi(20f))
-            background = rounded(Palette.card, 26f, Color.argb(40, 242, 178, 74), 1f)
+            setPadding(dpi(22f), dpi(26f), dpi(22f), dpi(20f))
+            background = rounded(Palette.card, 28f, Color.argb(50, 242, 178, 74), 1f)
         }
+        overlayCard = card
 
-        overlayTitle = title("", 26f, Palette.text, 0.14f).apply { gravity = Gravity.CENTER }
-        overlayDetail = label("", 12f, Palette.accent, "sans-serif-medium", 0.10f).apply { gravity = Gravity.CENTER }
+        overlayTitle = title("", 32f, Palette.text, 0.12f).apply { gravity = Gravity.CENTER }
+        overlayDetail = label("", 13f, Palette.accent, "sans-serif-medium", 0.18f).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(8f), 0, 0)
+        }
         overlayNote = label("", 10.5f, Palette.textDim, "sans-serif", 0.02f).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dpi(10f), 0, dpi(18f))
+            setPadding(0, dpi(10f), 0, dpi(20f))
         }
 
-        card.addView(overlayTitle)
-        card.addView(overlayDetail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(26f)))
-        card.addView(overlayNote)
+        card.addView(overlayTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(overlayDetail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(overlayNote, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val rematchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val rematch = pill("Rematch", true)
         rematch.setOnClickListener {
-            overlay.visibility = View.GONE
+            hideResult()
             startNewGame()
         }
         val swap = pill("Swap sides", false)
         swap.setOnClickListener {
-            overlay.visibility = View.GONE
+            hideResult()
             startNewGame(swapSides = true)
         }
         rematchRow.addView(rematch, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
@@ -476,14 +573,47 @@ class GameActivity : Activity() {
         buttons.addView(newGame, LinearLayout.LayoutParams(0, dpi(46f), 1f))
         card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val holder = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dpi(26f), 0, dpi(26f), 0)
-        }
-        holder.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        frame.addView(holder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(
+            card,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            ).also {
+                it.setMargins(dpi(14f), 0, dpi(14f), dpi(14f))
+            }
+        )
         return frame
+    }
+
+    /** Lifts the result card up from the bottom of the screen with a spring. */
+    private fun showResult() {
+        overlay.animate().cancel()
+        overlayCard.animate().cancel()
+        overlayTitle.animate().cancel()
+        overlay.alpha = 0f
+        overlayCard.translationY = dpi(520f).toFloat()
+        overlay.visibility = View.VISIBLE
+        overlayCard.post {
+            if (overlay.visibility != View.VISIBLE) return@post
+            overlayCard.animate().cancel()
+            val from = if (overlayCard.height > 0) overlayCard.height + dpi(30f) else dpi(520f)
+            overlayCard.translationY = from.toFloat()
+            overlay.animate().alpha(1f).setDuration(200L).setInterpolator(DecelerateInterpolator()).start()
+            overlayCard.animate().translationY(0f).setDuration(480L)
+                .setInterpolator(OvershootInterpolator(1.05f)).start()
+            overlayTitle.scaleX = 0.86f
+            overlayTitle.scaleY = 0.86f
+            overlayTitle.animate().scaleX(1f).scaleY(1f).setDuration(460L).setStartDelay(140L)
+                .setInterpolator(OvershootInterpolator(1.5f)).start()
+        }
+    }
+
+    private fun hideResult() {
+        overlay.animate().cancel()
+        overlayCard.animate().cancel()
+        overlayTitle.animate().cancel()
+        overlay.visibility = View.GONE
     }
 
     // ---------------------------------------------------------------- 2D / 3D
@@ -607,7 +737,7 @@ class GameActivity : Activity() {
         board.clearHint()
         board.clearLastMove()
         board.interactive = true
-        overlay.visibility = View.GONE
+        hideResult()
 
         clock = if (control.timed) GameClock(control, game.side).also { it.start(SystemClock.uptimeMillis()) } else null
 
@@ -624,7 +754,7 @@ class GameActivity : Activity() {
 
     /**
      * The Pause control: stops both clocks and locks the board for as long as it is on.
-     * The pill becomes Resume and hands the clock back to the side to move, with the
+     * The button becomes Resume and hands the clock back to the side to move, with the
      * increments exactly as they were.
      */
     private fun togglePause() {
@@ -638,20 +768,15 @@ class GameActivity : Activity() {
             clock?.resume(SystemClock.uptimeMillis())
         }
         refreshUi()
+        pulse(pauseButton)
     }
 
-    /** Keeps the pause pill in step: Pause while the game runs, Resume while it is paused. */
+    /** Keeps the pause button in step: Pause while the game runs, Resume while it is paused. */
     private fun paintPause() {
-        pauseButton.text = if (paused) "Resume" else "Pause"
+        pauseButton.setIcon(if (paused) R.drawable.ic_play else R.drawable.ic_pause)
+        pauseButton.setFilled(paused)
+        pauseButton.setTint(if (paused) Palette.bg else Palette.text)
         pauseButton.contentDescription = if (paused) "Resume the game" else "Pause the game"
-        pauseButton.setTextColor(if (paused) Palette.bg else Palette.text)
-        pauseButton.background = rounded(
-            if (paused) Palette.accent else Palette.cardHi,
-            14f,
-            if (paused) 0 else Palette.line,
-            1f
-        )
-        pauseButton.alpha = if (pauseButton.isEnabled) 1f else 0.42f
     }
 
     private fun applyMove(move: Int) {
@@ -763,7 +888,7 @@ class GameActivity : Activity() {
         overlayDetail.text = detail.uppercase()
         overlayNote.text = noteFor(title, detail)
         overlayReview.visibility = if (moveHistory.isEmpty()) View.GONE else View.VISIBLE
-        overlay.visibility = View.VISIBLE
+        showResult()
 
         store.recordFinished(resultTag, humanColor, mode == Mode.VS_AI)
         Sounds.play(SoundEvent.END)
@@ -779,6 +904,17 @@ class GameActivity : Activity() {
             title == "Draw" || title == "Stalemate" -> "$moves $plural played · $detail"
             else -> "$moves $plural played"
         }
+    }
+
+    /** Resign asks first: the button opens this confirmation instead of ending the game. */
+    private fun confirmResign() {
+        if (gameOver) return
+        AlertDialog.Builder(this)
+            .setTitle("Resign?")
+            .setMessage("This ends the game as a loss.")
+            .setPositiveButton("Resign") { _, _ -> resign() }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun resign() {
@@ -797,7 +933,7 @@ class GameActivity : Activity() {
     private fun undoMove() {
         if (paused || thinking || moveHistory.isEmpty() || gameOver) return
         generation++
-        overlay.visibility = View.GONE
+        hideResult()
         board.cancelAnimation()
         board.clearHint()
 
@@ -890,22 +1026,12 @@ class GameActivity : Activity() {
     }
 
     private fun bindCard(opponent: Boolean, color: Int) {
-        val avatar = if (opponent) topAvatar else bottomAvatar
         val name = if (opponent) topName else bottomName
-        val sub = if (opponent) topSub else bottomSub
         val captured = if (opponent) topCaptured else bottomCaptured
 
         val isAi = mode == Mode.VS_AI && color != humanColor
         val displayName = if (isAi) aiName() else if (mode == Mode.VS_AI) "You" else sideName(color)
         name.text = displayName
-        avatar.initial = displayName.take(1).uppercase()
-        avatar.ringColor = if (isAi) Palette.coral else Palette.mint
-
-        sub.text = when {
-            isAi -> "${difficulty.title} engine"
-            mode == Mode.VS_AI -> "Playing ${sideName(color)}"
-            else -> "${sideName(color)} · local"
-        }
 
         val mine = capturedPieces(color)
         captured.pieces = mine
@@ -917,10 +1043,12 @@ class GameActivity : Activity() {
         if (!::topClock.isInitialized) return
         val c = clock
         if (c == null || !c.timed) {
-            topClock.text = ""
-            bottomClock.text = ""
+            topClock.visibility = View.GONE
+            bottomClock.visibility = View.GONE
             return
         }
+        topClock.visibility = View.VISIBLE
+        bottomClock.visibility = View.VISIBLE
         paintClock(topClock, c, topColor)
         paintClock(bottomClock, c, bottomColor)
     }
@@ -937,7 +1065,7 @@ class GameActivity : Activity() {
                 else -> Palette.textDim
             }
         )
-        view.alpha = if (active || gameOver) 1f else 0.7f
+        view.alpha = if (active || gameOver) 1f else 0.72f
     }
 
     private fun sideName(color: Int) = if (color == WHITE) "White" else "Black"
@@ -1102,7 +1230,7 @@ class GameActivity : Activity() {
         board.cancelAnimation()
         board.clearHint()
         board.interactive = true
-        overlay.visibility = View.GONE
+        hideResult()
 
         if (moveHistory.isNotEmpty()) {
             val last = moveHistory[moveHistory.size - 1]

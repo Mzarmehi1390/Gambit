@@ -132,26 +132,42 @@ class CapturedRow @JvmOverloads constructor(context: Context, attrs: AttributeSe
 
 class IconButton(
     context: Context,
-    private val iconRes: Int,
+    iconRes: Int,
     tint: Int = Palette.text,
-    private val filled: Boolean = false
+    filled: Boolean = false
 ) : View(context) {
 
     private var tintValue = tint
+    private var filledValue = filled
+    private var iconResValue = iconRes
 
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val icon: Drawable? = run {
-        val d = context.getDrawable(iconRes)?.mutate()
-        d?.setTint(tint)
-        d
-    }
+    private var icon: Drawable? = load(iconRes, tint)
     private val bounds = Rect()
+
+    private fun load(res: Int, color: Int): Drawable? =
+        context.getDrawable(res)?.mutate()?.also { it.setTint(color) }
 
     /** Re-tints the icon in place: the 2D/3D switch uses it to show which view is live. */
     fun setTint(color: Int) {
         if (tintValue == color) return
         tintValue = color
         icon?.setTint(color)
+        invalidate()
+    }
+
+    /** Swaps the icon in place: the pause button shows Resume while the game is paused. */
+    fun setIcon(res: Int) {
+        if (iconResValue == res) return
+        iconResValue = res
+        icon = load(res, tintValue)
+        invalidate()
+    }
+
+    /** Switches between the quiet circle and the filled accent one. */
+    fun setFilled(value: Boolean) {
+        if (filledValue == value) return
+        filledValue = value
         invalidate()
     }
 
@@ -172,7 +188,7 @@ class IconButton(
         val a = if (isEnabled) 1f else 0.32f
 
         bg.style = Paint.Style.FILL
-        if (filled) {
+        if (filledValue) {
             bg.color = Palette.accent
             bg.alpha = if (isPressed) 215 else 255
             canvas.drawCircle(cx, cy, r, bg)
