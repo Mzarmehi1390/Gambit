@@ -17,7 +17,7 @@ import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.BoardTheme
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.Material
-import com.gambit.chess.ui.Motion
+import com.gambit.chess.ui.Motion as UiMotion
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -342,7 +342,7 @@ class GlBoardView @JvmOverloads constructor(
         var piece = before?.getOrNull(from) ?: EMPTY
         if (piece == EMPTY) piece = gameState?.board?.getOrNull(to) ?: EMPTY
 
-        if (!Motion.enabled(context) || piece == EMPTY) {
+        if (!UiMotion.enabled(context) || piece == EMPTY) {
             // Animations are turned off in the system settings: the piece is simply there.
             anim = null
             publish()
