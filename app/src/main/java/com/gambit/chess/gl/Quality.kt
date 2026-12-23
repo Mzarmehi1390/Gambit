@@ -90,6 +90,21 @@ object QualityRules {
         val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
         return major + minor / 10f
     }
+
+    /**
+     * True for the GPU families that cannot hold the top profile. The name is only known
+     * once the GL context exists, so the board asks again after its first frame.
+     */
+    fun gpuIsSlow(renderer: String?): Boolean {
+        val name = renderer?.lowercase() ?: return false
+        if (name.contains("mali-4")) return true
+        if (name.contains("mali-t6") || name.contains("mali-t7")) return true
+        if (name.contains("adreno (tm) 2") || name.contains("adreno (tm) 3")) return true
+        if (name.contains("adreno 2") || name.contains("adreno 3")) return true
+        if (name.contains("powervr sgx")) return true
+        if (name.contains("tegra")) return true
+        return name.contains("vivante")
+    }
 }
 
 /** Watches the time between frames and reports when the average leaves the budget. */

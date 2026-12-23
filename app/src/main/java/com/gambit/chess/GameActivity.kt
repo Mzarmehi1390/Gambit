@@ -22,6 +22,7 @@ import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.gl.GlBoardView
 import com.gambit.chess.gl.GlSupport
+import com.gambit.chess.gl.QualityRules
 import com.gambit.chess.game.BISHOP
 import com.gambit.chess.game.BLACK
 import com.gambit.chess.game.Difficulty
@@ -463,7 +464,8 @@ class GameActivity : Activity() {
      */
     private fun applyBoard() {
         if (use3d && glAvailable) {
-            val view = board3d ?: GlBoardView(this, GlSupport.quality(this, store.quality)).also { created ->
+            val quality = GlSupport.quality(this, store.quality)
+            val view = board3d ?: GlBoardView(this, quality, store.quality == QualityRules.AUTO).also { created ->
                 created.onMove = { move -> onBoardMove(move) }
                 boardHost.addView(
                     created,

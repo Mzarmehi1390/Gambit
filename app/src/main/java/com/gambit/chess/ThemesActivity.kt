@@ -170,7 +170,11 @@ class ThemesActivity : Activity() {
             preview2d = view
             return view
         }
-        val view = GlBoardView(this, GlSupport.quality(this, store.quality)).apply {
+        val view = GlBoardView(
+            this,
+            GlSupport.quality(this, store.quality),
+            store.quality == QualityRules.AUTO
+        ).apply {
             theme = BoardThemes.byIndex(store.boardTheme)
             boardMaterial = Material.byIndex(store.boardMaterial)
             pieceMaterial = Material.byIndex(store.pieceMaterial)

@@ -1001,6 +1001,16 @@ class QualityTest {
     }
 
     @Test
+    fun slowGpusAreRecognisedByName() {
+        assertTrue(QualityRules.gpuIsSlow("Adreno (TM) 308"))
+        assertTrue(QualityRules.gpuIsSlow("Mali-400 MP"))
+        assertTrue(QualityRules.gpuIsSlow("PowerVR SGX 544MP"))
+        assertFalse(QualityRules.gpuIsSlow("Adreno (TM) 640"))
+        assertFalse(QualityRules.gpuIsSlow("Mali-G78 MP14"))
+        assertFalse(QualityRules.gpuIsSlow(null))
+    }
+
+    @Test
     fun theVersionStringIsReadSafely() {
         assertEquals(3.2f, QualityRules.parseVersion("3.2"), 0.0001f)
         assertEquals(2.0f, QualityRules.parseVersion("2.0"), 0.0001f)

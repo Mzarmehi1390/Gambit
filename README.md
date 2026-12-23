@@ -66,6 +66,16 @@ a double tap returns to the default three-quarter view, and the flip button orbi
 other side. Pitch stays between 35° and 80° and the zoom between its near and far limit,
 so the board can never be turned over.
 
+**Quality** — the 3D board runs at one of three profiles, picked for the device from its
+OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen
+(Auto, High, Balanced, Performance). High renders the scene 1.3× larger and scales it down
+for anti-aliasing with soft shadows; Balanced renders at screen resolution with a simple
+contact shadow; Performance renders at 72% of the screen with no shadows and no
+anti-aliasing. The renderer only draws when something changed: a tap, a drag, a move in
+flight. When the board leaves the screen it drops its programs and buffers and builds them
+again on return, and when frames keep averaging over 22 ms it steps one profile down. The
+game state, the clocks and the engine never read anything from the renderer.
+
 **Motion** — a move on the 3D board lifts off its square, arcs over the board and settles
 on the target; a captured piece keeps its square until the moving piece lands, then it
 shrinks and fades away. A piece can also be dragged: it follows the finger lifted above
@@ -117,6 +127,7 @@ app/src/main/java/com/gambit/chess/
   gl/GlBoardView.kt        GLSurfaceView, shaders, camera, picking, 3D rendering
   gl/GlSupport.kt          OpenGL ES 2.0 detection for the 2D fallback
   gl/Motion.kt             the arc a moving piece follows, the lift of a drag
+  gl/Quality.kt            the three profiles, the device pick and the frame budget
   ui/Materials.kt          the five finishes: colours, gloss and pattern strength
 app/src/test/java/com/gambit/chess/
   ChessTest.kt             rules, engine, clocks, review, puzzles, openings, archive

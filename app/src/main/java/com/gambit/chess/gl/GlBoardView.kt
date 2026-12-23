@@ -124,7 +124,8 @@ internal object Camera3D {
  */
 class GlBoardView @JvmOverloads constructor(
     context: Context,
-    startQuality: Quality = Quality.BALANCED
+    startQuality: Quality = Quality.BALANCED,
+    autoQuality: Boolean = false
 ) : GLSurfaceView(context), BoardSurface {
 
     companion object {
@@ -141,6 +142,9 @@ class GlBoardView @JvmOverloads constructor(
     @Volatile
     internal var quality: Quality = startQuality
         private set
+
+    /** True while the profile was picked for the device rather than chosen by the user. */
+    private val autoPick = autoQuality
 
     private var gameState: GameState? = null
     private var themeValue: BoardTheme = BoardThemes.ALL[0]
@@ -370,6 +374,17 @@ class GlBoardView @JvmOverloads constructor(
     internal fun stepDownQuality() {
         val next = QualityRules.stepDown(quality) ?: return
         quality = next
+        requestRender()
+    }
+
+    /**
+     * The GPU name is only readable once the GL context exists. When the profile was
+     * picked for the device and the GPU turns out to be a slow one, it steps down once.
+     */
+    internal fun considerGpu(renderer: String?) {
+        if (!autoPick || quality != Quality.HIGH) return
+        if (!QualityRules.gpuIsSlow(renderer)) return
+        quality = Quality.BALANCED
         requestRender()
     }
 
@@ -911,6 +926,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
 
         builtVersion = -1
         loaded = true
+        view.considerGpu(GLES20.glGetString(GLES20.GL_RENDERER))
     }
 
     /** Drops every buffer and program: the board is not on screen. */
