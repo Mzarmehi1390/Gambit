@@ -13,6 +13,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.GameStore
+import com.gambit.chess.data.Pgn
+import com.gambit.chess.data.PgnRead
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
@@ -43,6 +45,16 @@ class LibraryActivity : Activity() {
         }
         column.addView(topBar("Library") { finish() })
 
+        val importRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dpi(4f), 0, dpi(10f))
+        }
+        val importButton = pill("Import PGN from clipboard", false)
+        importButton.contentDescription = "Import a game from the PGN on the clipboard"
+        importButton.setOnClickListener { importFromClipboard() }
+        importRow.addView(importButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(44f)))
+        column.addView(importRow)
+
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -61,6 +73,64 @@ class LibraryActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+    }
+
+    /**
+     * Reads a PGN text from the clipboard, replays its moves from the start position and
+     * opens the game in the review screen. Nothing is added to the library on the way: the
+     * import only hands the moves to the review.
+     */
+    private fun importFromClipboard() {
+        val manager = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val text = manager?.primaryClip?.let { clip ->
+            if (clip.itemCount == 0) "" else clip.getItemAt(0).coerceToText(this).toString()
+        } ?: ""
+
+        if (text.isBlank()) {
+            message("Import PGN", "The clipboard is empty. Copy a PGN text first, then tap Import again.")
+            return
+        }
+
+        when (val read = Pgn.read(text)) {
+            is PgnRead.Failed -> message("Import PGN", read.why)
+            is PgnRead.Ok -> {
+                val game = read.game
+                val replay = Pgn.replay(game.moves)
+                val failed = replay.failed
+                if (failed != null) {
+                    message(
+                        "Import stopped",
+                        "The move $failed is not legal in the position before it, so the import stops there. " +
+                            "${replay.moves.size} of ${game.moves.size} moves were played."
+                    )
+                    return
+                }
+                if (replay.moves.isEmpty()) {
+                    message("Import PGN", "There are no moves to review.")
+                    return
+                }
+                val who = if (game.white.isNotEmpty() && game.black.isNotEmpty()) {
+                    "${game.white} – ${game.black}"
+                } else {
+                    ""
+                }
+                val summary = listOf(who, game.result).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (summary.isNotEmpty()) toast("Imported: $summary")
+                startActivity(ReviewActivity.intent(this, replay.moves.toIntArray()))
+            }
+        }
+    }
+
+    private fun message(heading: String, text: String) {
+        AlertDialog.Builder(this)
+            .setTitle(heading)
+            .setMessage(text)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun toast(text: String) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun refresh() {

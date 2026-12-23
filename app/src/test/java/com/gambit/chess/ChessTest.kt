@@ -5,6 +5,8 @@ import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.OpeningProgress
 import com.gambit.chess.data.OpeningTrainer
 import com.gambit.chess.data.Openings
+import com.gambit.chess.data.Pgn
+import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PuzzleGoal
 import com.gambit.chess.data.PuzzleProgress
 import com.gambit.chess.data.PuzzleRules
@@ -1039,5 +1041,84 @@ class QualityTest {
         assertFalse("the average of the window decides, not one slow frame", mixed.add(10f))
         mixed.reset()
         assertFalse(mixed.add(50f))
+    }
+}
+
+class PgnTest {
+
+    private val sample = """
+        [Event "Casual game"]
+        [Site "Gambit"]
+        [White "Player"]
+        [Black "Vera"]
+        [Result "1-0"]
+
+        1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0
+    """.trimIndent()
+
+    private fun game(text: String): com.gambit.chess.data.PgnGame {
+        val read = Pgn.read(text)
+        assertTrue("expected a game, got $read", read is PgnRead.Ok)
+        return (read as PgnRead.Ok).game
+    }
+
+    @Test
+    fun tagsAndMovesAreRead() {
+        val g = game(sample)
+        assertEquals("Player", g.white)
+        assertEquals("Vera", g.black)
+        assertEquals("1-0", g.result)
+        assertEquals(listOf("e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"), g.moves)
+    }
+
+    @Test
+    fun commentsVariationsAndNagsAreSkipped() {
+        val g = game("1. e4 {King's pawn} e5 (1... c5 2. Nf3 \$1 d6) 2. Nf3 \$1 Nc6 *")
+        assertEquals(listOf("e4", "e5", "Nf3", "Nc6"), g.moves)
+        assertEquals("*", g.result)
+    }
+
+    @Test
+    fun numbersGluedToMovesAreRemoved() {
+        val g = game("1.e4 e5 2.Nf3 Nc6 3...Bb5 a6")
+        assertEquals(listOf("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), g.moves)
+    }
+
+    @Test
+    fun theMovesReplayFromTheStartPosition() {
+        val g = game(sample)
+        val replay = Pgn.replay(g.moves)
+        assertTrue("nothing should fail", replay.failed == null)
+        assertEquals(7, replay.moves.size)
+        val state = Analysis.replay(replay.moves)
+        assertTrue(state.inCheck(state.side))
+        assertFalse(state.hasLegalMove())
+    }
+
+    @Test
+    fun anIllegalMoveStopsTheImportAndIsNamed() {
+        val g = game("1. e4 e5 2. Ke7 Nf6")
+        val replay = Pgn.replay(g.moves)
+        assertEquals("Ke7", replay.failed)
+        assertEquals(2, replay.moves.size)
+
+        val mate = game("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 5. e5")
+        val afterMate = Pgn.replay(mate.moves)
+        assertEquals("e5", afterMate.failed)
+        assertEquals(7, afterMate.moves.size)
+    }
+
+    @Test
+    fun castlingWithZerosIsAccepted() {
+        val replay = Pgn.replay(listOf("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3", "d6", "0-0"))
+        assertTrue(replay.failed == null)
+        assertEquals(9, replay.moves.size)
+    }
+
+    @Test
+    fun emptyOrMoveLessTextIsRefused() {
+        assertTrue(Pgn.read("") is PgnRead.Failed)
+        assertTrue(Pgn.read("   \n  ") is PgnRead.Failed)
+        assertTrue(Pgn.read("1-0") is PgnRead.Failed)
     }
 }

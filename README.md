@@ -14,7 +14,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
-| **Library** | Every finished or unfinished game, replay in review or resume |
+| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard |
 | **Themes** | Three board palettes, two piece renderings, live preview |
 
 ## What's inside
@@ -69,6 +69,13 @@ button: the review steps through the positions on the 3D board with the evaluati
 the verdicts unchanged, a puzzle takes its moves on it, and switching in the middle of a
 review or a puzzle keeps the ply, the misses and the position.
 
+**PGN import** — the Library screen has an Import button: paste a PGN text from the
+clipboard and its moves are read in SAN, replayed from the start position and opened in
+the Review screen. Tag pairs (White, Black, Result) are read when present, move numbers,
+comments in braces and variations in parentheses are skipped, and a move that is illegal or
+unreadable stops the import and names the move it failed on instead of guessing. The
+import adds nothing to the library.
+
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
 OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen
 (Auto, High, Balanced, Performance). High renders the scene 1.3× larger and scales it down
@@ -118,6 +125,7 @@ app/src/main/java/com/gambit/chess/
   data/GameStore.kt        preferences, library, stats, progress
   data/Puzzles.kt          bundled puzzles, rules, streak
   data/Openings.kt         bundled lines, SAN lookup, trainer
+  data/Pgn.kt              PGN reading: tags, move tokens, replay from the start
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
