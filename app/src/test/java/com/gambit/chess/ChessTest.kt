@@ -29,6 +29,7 @@ import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.san
 import com.gambit.chess.gl.BoardGeometry
 import com.gambit.chess.gl.MeshData
+import com.gambit.chess.gl.Motion
 import com.gambit.chess.gl.Pieces
 import com.gambit.chess.ui.Material
 import org.junit.Assert.assertEquals
@@ -876,5 +877,59 @@ class MaterialTest {
         val marble = Material.MARBLE.lightChannels()
         assertEquals(239 / 255f, marble[0], 0.001f)
         assertEquals(232 / 255f, marble[2], 0.001f)
+    }
+}
+
+class MotionTest {
+
+    @Test
+    fun theArcStartsAndEndsOnTheBoard() {
+        val start = Motion.position(1f, 2f, -3f, -4f, 0f)
+        assertEquals(1f, start[0], 0.0001f)
+        assertEquals(0f, start[1], 0.0001f)
+        assertEquals(2f, start[2], 0.0001f)
+
+        val end = Motion.position(1f, 2f, -3f, -4f, 1f)
+        assertEquals(-3f, end[0], 0.0001f)
+        assertEquals(0f, end[1], 0.0001f)
+        assertEquals(-4f, end[2], 0.0001f)
+    }
+
+    @Test
+    fun theArcLiftsThePieceOverTheBoard() {
+        val mid = Motion.position(0f, 0f, 4f, 0f, 0.5f)
+        assertEquals(2f, mid[0], 0.0001f)
+        assertEquals(Motion.LIFT, mid[1], 0.001f)
+
+        for (step in 0..20) {
+            val point = Motion.position(0f, 0f, 4f, 0f, step / 20f)
+            assertTrue("never below the board", point[1] >= -0.0001f)
+            assertTrue("never past the target", point[0] >= -0.0001f && point[0] <= 4.0001f)
+        }
+    }
+
+    @Test
+    fun theEaseIsSmoothAndMonotonic() {
+        assertEquals(0f, Motion.ease(0f), 0.0001f)
+        assertEquals(1f, Motion.ease(1f), 0.0001f)
+        assertEquals(0.5f, Motion.ease(0.5f), 0.0001f)
+        assertEquals(0f, Motion.ease(-1f), 0.0001f)
+        assertEquals(1f, Motion.ease(2f), 0.0001f)
+
+        var previous = -1f
+        for (step in 0..40) {
+            val e = Motion.ease(step / 40f)
+            assertTrue(e >= previous)
+            assertTrue(e >= 0f && e <= 1f)
+            previous = e
+        }
+    }
+
+    @Test
+    fun aCapturedPieceShrinksAwayAndTheDragLifts() {
+        assertEquals(1f, Motion.captureScale(0f), 0.0001f)
+        assertEquals(1f - Motion.CAPTURE_DROP, Motion.captureScale(1f), 0.0001f)
+        assertTrue(Motion.captureScale(0.5f) < 1f)
+        assertTrue(Motion.DRAG_LIFT > 0f && Motion.DRAG_LIFT < Motion.LIFT)
     }
 }

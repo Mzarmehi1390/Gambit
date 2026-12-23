@@ -4,10 +4,12 @@ import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.os.SystemClock
 import android.view.MotionEvent
 import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.GameState
 import com.gambit.chess.game.Mv
+import com.gambit.chess.game.PAWN
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.colorOf
 import com.gambit.chess.game.typeOf
@@ -46,6 +48,19 @@ internal class BoardFrame(
     val promoSquare: Int,
     val promoPieces: IntArray
 )
+
+/** A move being played: the arc it travels, the piece and what it took. */
+internal class MoveAnim(
+    val from: Int,
+    val to: Int,
+    val piece: Int,
+    val captured: Int,
+    val capturedSquare: Int,
+    val start: Long
+)
+
+/** The piece under the finger while it is dragged above the board. */
+internal class DragPiece(val square: Int, val x: Float, val z: Float)
 
 /** The camera the 3D board looks through: one fixed three-quarter view per side. */
 internal object Camera3D {
@@ -94,6 +109,10 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         const val PROMO_SPACING = 0.44f
         const val PROMO_SCALE = 0.62f
         const val PROMO_Y = 0.04f
+
+        /** How long a move flies and how long a captured piece takes to leave. */
+        const val MOVE_MS = 220L
+        const val FADE_MS = 170L
     }
 
     private var gameState: GameState? = null
@@ -108,6 +127,23 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
     private var hintTo = -1
     private var promoOptions: List<Int> = emptyList()
     private var version = 0
+
+    /** The position before the last published one: what a move took is read from here. */
+    private var previousSquares: IntArray? = null
+    private var skipNextAnimation = false
+    private var dragSquare = -1
+    private var dragging = false
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+
+    @Volatile
+    internal var anim: MoveAnim? = null
+        private set
+
+    @Volatile
+    internal var drag: DragPiece? = null
+        private set
 
     @Volatile
     internal var frame: BoardFrame? = null
@@ -165,6 +201,9 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
                 selected = -1
                 targets = emptyList()
                 promoOptions = emptyList()
+                dragging = false
+                dragSquare = -1
+                drag = null
             }
             publish()
         }
@@ -223,12 +262,46 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         publish()
     }
 
-    /** Piece animation on the 3D board is its own step; a move lands immediately here. */
+    /**
+     * Starts the arc for the move that was just played. The board snapshot published
+     * before this call still holds the position before the move, which is where the
+     * travelling piece and the captured piece are read from.
+     */
     override fun animateMove(from: Int, to: Int) {
+        if (skipNextAnimation) {
+            // The piece was dragged and dropped by hand: it is already where it landed.
+            skipNextAnimation = false
+            anim = null
+            publish()
+            return
+        }
+        val before = previousSquares
+        var piece = before?.getOrNull(from) ?: EMPTY
+        if (piece == EMPTY) piece = gameState?.board?.getOrNull(to) ?: EMPTY
+
+        var captured = before?.getOrNull(to) ?: EMPTY
+        var capturedSquare = to
+        if (captured == EMPTY && typeOf(piece) == PAWN && (from and 7) != (to and 7)) {
+            val epSquare = (to and 7) or (from and 56)
+            val ep = before?.getOrNull(epSquare) ?: EMPTY
+            if (ep != EMPTY) {
+                captured = ep
+                capturedSquare = epSquare
+            }
+        }
+
+        anim = if (piece == EMPTY) {
+            null
+        } else {
+            MoveAnim(from, to, piece, captured, capturedSquare, SystemClock.uptimeMillis())
+        }
         publish()
     }
 
-    override fun cancelAnimation() {}
+    override fun cancelAnimation() {
+        anim = null
+        requestRender()
+    }
 
     override fun refresh() {
         publish()
@@ -264,6 +337,7 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         val promoSquare = if (promoOptions.isNotEmpty()) Mv.to(promoOptions[0]) else -1
         val promoPieces = IntArray(promoOptions.size) { Mv.promo(promoOptions[it]) }
 
+        previousSquares = frame?.squares
         version++
         frame = BoardFrame(
             version = version,
@@ -281,46 +355,99 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!interactiveValue) return false
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val st = gameState ?: return true
-            if (promoOptions.isNotEmpty()) {
-                pickPromotion(event.x, event.y)
-                return true
-            }
-            val square = squareAt(event.x, event.y)
-            if (square < 0) return true
-
-            if (selected >= 0) {
-                val move = targets.firstOrNull { Mv.to(it) == square }
-                if (move != null) {
-                    if (Mv.promo(move) != 0) {
-                        promoOptions = targets.filter { Mv.to(it) == Mv.to(move) }
-                        selected = -1
-                        targets = emptyList()
-                        publish()
-                    } else {
-                        commit(move)
-                    }
-                    return true
-                }
-            }
-
-            val piece = st.board[square]
-            if (piece != EMPTY && colorOf(piece) == st.side) {
-                selected = square
-                targets = st.movesFrom(square)
-            } else {
-                selected = -1
-                targets = emptyList()
-            }
-            publish()
-            return true
-        }
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            performClick()
-            return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> onPress(event)
+            MotionEvent.ACTION_MOVE -> onDrag(event)
+            MotionEvent.ACTION_UP -> onRelease(event)
+            MotionEvent.ACTION_CANCEL -> onRelease(null)
         }
         return true
+    }
+
+    private fun onPress(event: MotionEvent) {
+        val st = gameState ?: return
+        if (promoOptions.isNotEmpty()) {
+            pickPromotion(event.x, event.y)
+            return
+        }
+        dragStartX = event.x
+        dragStartY = event.y
+        dragging = false
+        dragSquare = -1
+
+        val square = squareAt(event.x, event.y)
+        if (square < 0) return
+
+        if (selected >= 0) {
+            val move = targets.firstOrNull { Mv.to(it) == square }
+            if (move != null) {
+                if (Mv.promo(move) != 0) {
+                    promoOptions = targets.filter { Mv.to(it) == Mv.to(move) }
+                    selected = -1
+                    targets = emptyList()
+                    publish()
+                } else {
+                    commit(move)
+                }
+                return
+            }
+        }
+
+        val piece = st.board[square]
+        if (piece != EMPTY && colorOf(piece) == st.side) {
+            selected = square
+            targets = st.movesFrom(square)
+            dragSquare = square
+        } else {
+            selected = -1
+            targets = emptyList()
+        }
+        publish()
+    }
+
+    /** Once the finger travels past the touch slop the piece is picked up and follows it. */
+    private fun onDrag(event: MotionEvent) {
+        if (dragSquare < 0) return
+        if (!dragging) {
+            val dx = event.x - dragStartX
+            val dy = event.y - dragStartY
+            if (dx * dx + dy * dy > touchSlop * touchSlop) dragging = true
+        }
+        if (!dragging) return
+        val point = boardPoint(event.x, event.y) ?: return
+        drag = DragPiece(dragSquare, point[0], point[1])
+        requestRender()
+    }
+
+    private fun onRelease(event: MotionEvent?) {
+        if (event != null) performClick()
+        val wasDragging = dragging
+        dragging = false
+        dragSquare = -1
+        drag = null
+
+        if (!wasDragging || event == null) {
+            requestRender()
+            return
+        }
+
+        val square = squareAt(event.x, event.y)
+        val move = targets.firstOrNull { Mv.to(it) == square }
+        if (move == null) {
+            // Dropped away from a legal target: the piece returns to its square and the
+            // legal-move markers stay up so the next tap can play one of them.
+            publish()
+            return
+        }
+        if (Mv.promo(move) != 0) {
+            promoOptions = targets.filter { Mv.to(it) == Mv.to(move) }
+            selected = -1
+            targets = emptyList()
+            publish()
+            return
+        }
+        skipNextAnimation = true
+        commit(move)
     }
 
     override fun performClick(): Boolean {
@@ -389,12 +516,12 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         return floatArrayOf((nx + 1f) * 0.5f * width, (1f - ny) * 0.5f * height)
     }
 
-    /** Casts the touch onto the board plane and returns the square under it, or -1. */
-    private fun squareAt(x: Float, y: Float): Int {
-        if (width <= 0 || height <= 0) return -1
+    /** Casts the touch onto the board plane and returns the point on it, or null. */
+    private fun boardPoint(x: Float, y: Float): FloatArray? {
+        if (width <= 0 || height <= 0) return null
         val vp = viewProjection()
         val inverse = FloatArray(16)
-        if (!Matrix.invertM(inverse, 0, vp, 0)) return -1
+        if (!Matrix.invertM(inverse, 0, vp, 0)) return null
 
         val nx = 2f * x / width - 1f
         val ny = 1f - 2f * y / height
@@ -404,7 +531,7 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         val b = FloatArray(4)
         Matrix.multiplyMV(a, 0, inverse, 0, near, 0)
         Matrix.multiplyMV(b, 0, inverse, 0, far, 0)
-        if (a[3] == 0f || b[3] == 0f) return -1
+        if (a[3] == 0f || b[3] == 0f) return null
 
         val ax = a[0] / a[3]
         val ay = a[1] / a[3]
@@ -414,14 +541,18 @@ class GlBoardView(context: Context) : GLSurfaceView(context), BoardSurface {
         val bz = b[2] / b[3]
 
         val dy = by - ay
-        if (dy >= -1e-5f && dy <= 1e-5f) return -1
+        if (dy >= -1e-5f && dy <= 1e-5f) return null
         val t = -ay / dy
-        if (t < 0f) return -1
+        if (t < 0f) return null
 
-        val hitX = ax + (bx - ax) * t
-        val hitZ = az + (bz - az) * t
-        val file = floor(hitX + BoardGeometry.HALF).toInt()
-        val rank = floor(BoardGeometry.HALF - hitZ).toInt()
+        return floatArrayOf(ax + (bx - ax) * t, az + (bz - az) * t)
+    }
+
+    /** The square under the touch on the board plane, or -1 when it is off the board. */
+    private fun squareAt(x: Float, y: Float): Int {
+        val point = boardPoint(x, y) ?: return -1
+        val file = floor(point[0] + BoardGeometry.HALF).toInt()
+        val rank = floor(BoardGeometry.HALF - point[1]).toInt()
         if (file < 0 || file > 7 || rank < 0 || rank > 7) return -1
         return rank * 8 + file
     }
@@ -555,6 +686,10 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var uShininess = 0
     private var uGrain = 0
     private var uMaterial = 0
+    private var uAlpha = 0
+
+    private var pieceLight = floatArrayOf(1f, 1f, 1f)
+    private var pieceDark = floatArrayOf(0f, 0f, 0f)
 
     private var boardMesh: GlMesh? = null
     private var frameMesh: GlMesh? = null
@@ -585,6 +720,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         uShininess = GLES20.glGetUniformLocation(program, "uShininess")
         uGrain = GLES20.glGetUniformLocation(program, "uGrain")
         uMaterial = GLES20.glGetUniformLocation(program, "uMaterial")
+        uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -634,8 +770,21 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
 
         val boardFinish = view.boardFinish
         val pieceFinish = view.pieceFinish
-        val lightSide = pieceFinish.lightChannels()
-        val darkSide = pieceFinish.darkChannels()
+        pieceLight = pieceFinish.lightChannels()
+        pieceDark = pieceFinish.darkChannels()
+        val lightSide = pieceLight
+        val darkSide = pieceDark
+
+        val now = SystemClock.uptimeMillis()
+        val anim = view.anim
+        var flight = 1f
+        var fade = 1f
+        if (anim != null) {
+            val elapsed = now - anim.start
+            flight = (elapsed.toFloat() / GlBoardView.MOVE_MS).coerceIn(0f, 1f)
+            fade = ((elapsed - GlBoardView.MOVE_MS).toFloat() / GlBoardView.FADE_MS).coerceIn(0f, 1f)
+        }
+        val dragPiece = view.drag
 
         // The board: the palette gives the colours, the finish gives the pattern and gloss.
         place(0f, 0f, 0f, 0f, 1f)
@@ -671,9 +820,12 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         GLES20.glUniform1f(uGrain, pieceFinish.grain)
         GLES20.glUniform1f(uSpecular, pieceFinish.specular)
         GLES20.glUniform1f(uShininess, pieceFinish.shininess)
+        GLES20.glUniform1f(uAlpha, 1f)
         for (square in 0..63) {
             val piece = snapshot.squares[square]
             if (piece == EMPTY) continue
+            if (anim != null && flight < 1f && square == anim.to) continue
+            if (dragPiece != null && square == dragPiece.square) continue
             val mesh = pieceMeshes[typeOf(piece)] ?: continue
             val white = colorOf(piece) == WHITE
             place(
@@ -704,6 +856,55 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 mesh.draw(aPos, aNormal, aColor)
             }
         }
+
+        // The captured piece keeps its square until the flying piece lands, then leaves.
+        if (anim != null && anim.captured != EMPTY) {
+            val sx = BoardGeometry.squareX(anim.capturedSquare)
+            val sz = BoardGeometry.squareZ(anim.capturedSquare)
+            if (flight < 1f) {
+                drawPiece(anim.captured, sx, 0f, sz, 1f, 1f)
+            } else if (fade < 1f) {
+                drawPiece(anim.captured, sx, 0.18f * fade, sz, Motion.captureScale(fade), 1f - fade)
+            }
+        }
+
+        // The piece in flight: it lifts off its square, arcs over the board and lands.
+        if (anim != null && flight < 1f) {
+            val point = Motion.position(
+                BoardGeometry.squareX(anim.from),
+                BoardGeometry.squareZ(anim.from),
+                BoardGeometry.squareX(anim.to),
+                BoardGeometry.squareZ(anim.to),
+                flight
+            )
+            GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+            drawPiece(anim.piece, point[0], point[1], point[2], 1f + 0.05f * (point[1] / Motion.LIFT), 1f)
+        }
+
+        // The piece under the finger: lifted above the board, on top of everything.
+        if (dragPiece != null) {
+            val held = snapshot.squares.getOrElse(dragPiece.square) { EMPTY }
+            if (held != EMPTY) {
+                GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
+                drawPiece(held, dragPiece.x, Motion.DRAG_LIFT, dragPiece.z, 1.08f, 1f)
+            }
+        }
+
+        if (anim != null && (flight < 1f || fade < 1f)) {
+            view.requestRender()
+        }
+    }
+
+    /** Draws one piece at a point of the board: the moves, the capture and the drag. */
+    private fun drawPiece(piece: Int, x: Float, y: Float, z: Float, scale: Float, alpha: Float) {
+        val mesh = pieceMeshes[typeOf(piece)] ?: return
+        val white = colorOf(piece) == WHITE
+        place(x, y, z, if (white) 0f else 180f, scale)
+        val side = if (white) pieceLight else pieceDark
+        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+        GLES20.glUniform1f(uAlpha, alpha)
+        mesh.draw(aPos, aNormal, aColor)
+        GLES20.glUniform1f(uAlpha, 1f)
     }
 
     private fun place(x: Float, y: Float, z: Float, degrees: Float, scale: Float) {
@@ -750,6 +951,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             uniform float uShininess;
             uniform float uGrain;
             uniform int uMaterial;
+            uniform float uAlpha;
             varying vec3 vNormal;
             varying vec3 vWorld;
             varying vec3 vPos;
@@ -822,7 +1024,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 float spec = pow(max(dot(n, h), 0.0), uShininess) * uSpecular;
                 float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
                 vec3 color = base * (uAmbient + uLightColor * (diff + fill)) + uLightColor * spec + base * rim;
-                gl_FragColor = vec4(color, vColor.a);
+                gl_FragColor = vec4(color, vColor.a * uAlpha);
             }
         """
     }
