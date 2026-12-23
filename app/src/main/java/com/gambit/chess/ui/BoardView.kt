@@ -298,9 +298,12 @@ class BoardView @JvmOverloads constructor(
             val left = squareLeft(sq)
             val top = squareTop(sq)
             val seed = (sq * 37 + (sq shr 3) * 11) % 7
+            // Each square starts its grain at a different height, so the lines do not
+            // line up into stripes across the row.
+            val shift = ((seed % 5) - 2) * cell * 0.045f
             for (k in 0 until 3) {
-                val y = top + cell * (0.2f + k * 0.3f) + cell * 0.02f * ((seed + k) % 3)
-                stroke.color = Color.argb(16 + k * 5, 46, 28, 12)
+                val y = top + cell * (0.2f + k * 0.3f) + shift + cell * 0.02f * ((seed + k) % 3)
+                stroke.color = Color.argb(12 + k * 4, 46, 28, 12)
                 finishPath.reset()
                 finishPath.moveTo(left + cell * 0.04f, y)
                 finishPath.quadTo(
