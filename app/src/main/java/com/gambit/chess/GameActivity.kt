@@ -11,7 +11,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -50,6 +49,7 @@ import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.CapturedRow
+import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
@@ -155,6 +155,7 @@ class GameActivity : Activity() {
         prepareWindow()
         store = GameStore(this)
         Sounds.enabled = store.sound
+        Haptics.enabled = store.haptics
         PieceArt.style = store.pieceStyle
         PieceArt.material = Material.byIndex(store.pieceMaterial)
 
@@ -186,6 +187,7 @@ class GameActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Sounds.enabled = store.sound
+        Haptics.enabled = store.haptics
         rebuildBoardForQuality()
         applyBoardStyle()
         board.refresh()
@@ -629,9 +631,7 @@ class GameActivity : Activity() {
         board.clearHint()
 
         val capture = game.board[Mv.to(move)] != EMPTY || Mv.flag(move) == Mv.EN_PASSANT
-        boardHost.performHapticFeedback(
-            if (capture) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
-        )
+        Haptics.play(boardHost, capture)
 
         val mover = game.side
         game.makeMove(move)

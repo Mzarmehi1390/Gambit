@@ -96,7 +96,9 @@ only reads the saved game — it never changes it.
 for check and a two-note phrase when the game ends. The tones are generated on the device
 as 16 bit samples and played with AudioTrack on their own thread, so no audio file is
 bundled and a sound never delays a move. The Sound switch in the Themes screen turns them
-off and on and the choice is stored.
+off and on and the choice is stored. Beside it, the Vibration switch turns off the buzz a
+move and a capture give in the game and is stored on its own; turning it on gives one
+short buzz so the player can feel it work.
 
 **Achievements** — six local achievements reached from the home screen: a first win
 against the computer, a win on Hard, a mate within ten of the player's own moves, a
@@ -186,6 +188,7 @@ app/src/main/java/com/gambit/chess/
   ui/Marks.kt              the player's square highlights and arrows, kept apart from the game
   ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons
   ui/Components.kt         shared screen furniture: top bar, pills, chips, cards
+  ui/Haptics.kt            the move and capture buzzes, behind the Vibration switch
   ui/BoardSurface.kt       what the game screen needs from a board, 2D or 3D
   gl/MeshBuilder.kt        lattices, sweeps, rings, discs: geometry built on the CPU
   gl/Pieces.kt             the six Staunton piece profiles and their meshes

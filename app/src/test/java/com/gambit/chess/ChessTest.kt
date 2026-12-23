@@ -1,5 +1,6 @@
 package com.gambit.chess
 
+import android.view.HapticFeedbackConstants
 import com.gambit.chess.audio.Note
 import com.gambit.chess.audio.Tone
 import com.gambit.chess.data.Achievement
@@ -50,6 +51,7 @@ import com.gambit.chess.gl.Pieces
 import com.gambit.chess.gl.Quality
 import com.gambit.chess.gl.QualityRules
 import com.gambit.chess.ui.BoardMarks
+import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.Material
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1670,5 +1672,33 @@ class MarksTest {
         assertEquals(2, arrows.size)
         assertEquals(0, marks.cell(60))
         assertEquals(0, marks.arrowCount)
+    }
+}
+
+class HapticsTest {
+
+    @Test
+    fun aMoveAndACaptureBuzzDifferently() {
+        Haptics.enabled = true
+        try {
+            val move = Haptics.feedbackFor(false)
+            val capture = Haptics.feedbackFor(true)
+            assertEquals(HapticFeedbackConstants.KEYBOARD_TAP, move)
+            assertEquals(HapticFeedbackConstants.LONG_PRESS, capture)
+            assertTrue("a capture does not buzz like a move", move != capture)
+        } finally {
+            Haptics.enabled = true
+        }
+    }
+
+    @Test
+    fun theVibrationSwitchOffGivesNoBuzz() {
+        Haptics.enabled = false
+        try {
+            assertTrue("nothing buzzes on a move", Haptics.feedbackFor(false) == null)
+            assertTrue("nothing buzzes on a capture", Haptics.feedbackFor(true) == null)
+        } finally {
+            Haptics.enabled = true
+        }
     }
 }

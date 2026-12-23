@@ -22,6 +22,7 @@ import com.gambit.chess.ui.BoardTheme
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.ChipRow
+import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
@@ -127,17 +128,48 @@ class ThemesActivity : Activity() {
         }
         content.addView(previewNote)
 
-        content.addView(sectionLabel("SOUND"))
+        content.addView(sectionLabel("SOUND & HAPTICS"))
+        val switches = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val soundBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        soundBox.addView(
+            label("Sound", 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
+                setPadding(0, dpi(8f), 0, dpi(6f))
+            }
+        )
         val soundRow = ChipRow(this, listOf("Off", "On")) { index ->
             store.sound = index == 1
             Sounds.enabled = store.sound
             if (store.sound) Sounds.play(SoundEvent.MOVE)
         }
         soundRow.index = if (store.sound) 1 else 0
-        content.addView(soundRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        soundBox.addView(soundRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+
+        val vibrationBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        vibrationBox.addView(
+            label("Vibration", 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
+                setPadding(0, dpi(8f), 0, dpi(6f))
+            }
+        )
+        val vibrationRow = ChipRow(this, listOf("Off", "On")) { index ->
+            store.haptics = index == 1
+            Haptics.enabled = store.haptics
+            if (store.haptics) Haptics.buzz(window.decorView)
+        }
+        vibrationRow.index = if (store.haptics) 1 else 0
+        vibrationBox.addView(vibrationRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+
+        switches.addView(soundBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
+            it.rightMargin = dpi(8f)
+        })
+        switches.addView(vibrationBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(switches)
         content.addView(
             label(
-                "Move, capture, check and end tones, made on the device.",
+                "Move, capture, check and end tones, made on the device. Vibration buzzes on a move and a capture.",
                 10f,
                 Palette.textDim,
                 "sans-serif",
