@@ -11,7 +11,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, pause, move strip, hint, undo, flip, resign, result card |
-| **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN from the clipboard |
+| **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN to and from the clipboard |
 | **Endgames** | Queen, rook and pawn drills against the engine, with a move limit and a best result — on the 2D or the 3D board |
 | **Achievements** | Six local achievements: earned ones with their date, locked ones with their condition |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
@@ -124,8 +124,10 @@ its move count, its move limit or its best result.
 **Analysis board** — reached from the home screen: a free board where both sides can be
 moved, with the evaluation bar and the engine's best move for the position sitting in
 front of it, computed on a worker thread with a Cancel while it thinks. Undo steps back,
-Flip turns the board, Reset returns to the position the analysis started from, and a FEN
-on the clipboard sets a new position. The Mark button turns the board from moving pieces
+Flip turns the board, Reset returns to the position the analysis started from, a FEN on
+the clipboard sets a new position, and the Copy FEN pill puts the FEN of the position on
+the board on the clipboard with a short note saying it was copied — the position, the
+moves and the marks stay as they were. The Mark button turns the board from moving pieces
 to drawing the player's own notes: a tap cycles a square from a green plan to a red threat
 and back to nothing, a drag from one square to another draws an arrow, and a second tap
 on Mark goes back to moving. Clear wipes every mark. Marks never touch the position: a

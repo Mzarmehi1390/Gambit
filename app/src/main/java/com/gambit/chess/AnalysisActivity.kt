@@ -68,9 +68,9 @@ class AnalysisActivity : Activity() {
     private lateinit var bestText: TextView
     private lateinit var evalText: TextView
     private lateinit var cancelButton: TextView
-    private lateinit var fenButton: TextView
     private lateinit var clearButton: TextView
     private lateinit var markButton: TextView
+    private lateinit var actionRow: LinearLayout
 
     private val marks = BoardMarks()
     private var markMode = false
@@ -121,18 +121,30 @@ class AnalysisActivity : Activity() {
         })
 
         val infoRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val fenButton = pill("Paste FEN", false)
+        fenButton.setOnClickListener { pasteFen() }
+        val copyButton = pill("Copy FEN", false)
+        copyButton.setOnClickListener { copyFen() }
+        infoRow.addView(fenButton, LinearLayout.LayoutParams(0, dpi(38f), 1f).also { it.rightMargin = dpi(8f) })
+        infoRow.addView(copyButton, LinearLayout.LayoutParams(0, dpi(38f), 1f))
+        info.addView(infoRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            it.topMargin = dpi(10f)
+        })
+
+        actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+        }
         cancelButton = pill("Cancel", false)
         cancelButton.visibility = View.GONE
         cancelButton.setOnClickListener { cancelAnalysis() }
-        fenButton = pill("Paste FEN", false)
-        fenButton.setOnClickListener { pasteFen() }
         clearButton = pill("Clear", false)
+        clearButton.visibility = View.GONE
         clearButton.setOnClickListener { clearMarks() }
-        infoRow.addView(cancelButton, LinearLayout.LayoutParams(0, dpi(38f), 1f).also { it.rightMargin = dpi(8f) })
-        infoRow.addView(fenButton, LinearLayout.LayoutParams(0, dpi(38f), 1f).also { it.rightMargin = dpi(8f) })
-        infoRow.addView(clearButton, LinearLayout.LayoutParams(0, dpi(38f), 1f))
-        info.addView(infoRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            it.topMargin = dpi(10f)
+        actionRow.addView(cancelButton, LinearLayout.LayoutParams(0, dpi(38f), 1f))
+        actionRow.addView(clearButton, LinearLayout.LayoutParams(0, dpi(38f), 1f))
+        info.addView(actionRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+            it.topMargin = dpi(8f)
         })
         column.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
             it.topMargin = dpi(8f)
@@ -279,13 +291,26 @@ class AnalysisActivity : Activity() {
     /** Hands the marks to whichever board is showing; Clear only shows when there are any. */
     private fun pushMarks() {
         board.setMarks(marks.cellsCopy(), marks.arrowsCopy())
-        val drawn = !marks.isEmpty()
-        clearButton.visibility = if (drawn) View.VISIBLE else View.GONE
-        (fenButton.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
-            val margin = if (drawn) dpi(8f) else 0
+        clearButton.visibility = if (marks.isEmpty()) View.GONE else View.VISIBLE
+        syncInfoRow()
+    }
+
+    /** Cancel is offered only while the engine is thinking. */
+    private fun setCancelVisible(show: Boolean) {
+        cancelButton.visibility = if (show) View.VISIBLE else View.GONE
+        syncInfoRow()
+    }
+
+    /** The Cancel and Clear row shows only when one of them does, with the gap kept tidy. */
+    private fun syncInfoRow() {
+        val showCancel = cancelButton.visibility == View.VISIBLE
+        val showClear = clearButton.visibility == View.VISIBLE
+        actionRow.visibility = if (showCancel || showClear) View.VISIBLE else View.GONE
+        (cancelButton.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val margin = if (showClear) dpi(8f) else 0
             if (lp.rightMargin != margin) {
                 lp.rightMargin = margin
-                fenButton.layoutParams = lp
+                cancelButton.layoutParams = lp
             }
         }
     }
@@ -347,7 +372,7 @@ class AnalysisActivity : Activity() {
         if (!game.isLegal(move)) return
         generation++
         thinking = false
-        cancelButton.visibility = View.GONE
+        setCancelVisible(false)
 
         game.makeMove(move)
         moves.add(move)
@@ -363,7 +388,7 @@ class AnalysisActivity : Activity() {
         if (moves.isEmpty()) return
         generation++
         thinking = false
-        cancelButton.visibility = View.GONE
+        setCancelVisible(false)
 
         game.unmakeMove()
         moves.removeAt(moves.size - 1)
@@ -412,6 +437,20 @@ class AnalysisActivity : Activity() {
         showPosition()
     }
 
+    /**
+     * Puts the FEN of the position on the board on the clipboard and says so. The position,
+     * the move history and the marks stay exactly as they are.
+     */
+    private fun copyFen() {
+        val manager = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        if (manager == null) {
+            message("Copy FEN", "The clipboard is not available on this device.")
+            return
+        }
+        manager.setPrimaryClip(android.content.ClipData.newPlainText("FEN", game.toFen()))
+        android.widget.Toast.makeText(this, "FEN copied to the clipboard", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     // ---------------------------------------------------------------- analysis
 
     /**
@@ -426,7 +465,7 @@ class AnalysisActivity : Activity() {
 
         if (!snapshot.hasLegalMove()) {
             thinking = false
-            cancelButton.visibility = View.GONE
+            setCancelVisible(false)
             val white = Analysis.staticEval(snapshot)
             showEval(white)
             bestText.text = if (snapshot.inCheck(snapshot.side)) "Checkmate" else "Stalemate"
@@ -434,7 +473,7 @@ class AnalysisActivity : Activity() {
         }
 
         thinking = true
-        cancelButton.visibility = View.VISIBLE
+        setCancelVisible(true)
         bestText.text = "Thinking…"
 
         Thread {
@@ -446,7 +485,7 @@ class AnalysisActivity : Activity() {
             runOnUiThread {
                 if (myGeneration != generation) return@runOnUiThread
                 thinking = false
-                cancelButton.visibility = View.GONE
+                setCancelVisible(false)
                 if (scored == null || scored.move == 0) {
                     bestText.text = "No move from the engine"
                     return@runOnUiThread
@@ -468,7 +507,7 @@ class AnalysisActivity : Activity() {
         if (!thinking) return
         generation++
         thinking = false
-        cancelButton.visibility = View.GONE
+        setCancelVisible(false)
         bestText.text = "Analysis cancelled"
     }
 
