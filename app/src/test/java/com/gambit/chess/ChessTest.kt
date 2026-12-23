@@ -298,6 +298,26 @@ class ClockTest {
     }
 
     @Test
+    fun pauseAndResumeKeepTheSideAndTheIncrement() {
+        val c = GameClock(TimeControl.BLITZ, WHITE)
+        c.start(0L)
+        c.tick(10_000L)
+        c.pause(10_000L)
+
+        c.tick(60_000L)
+        assertEquals(170_000L, c.remaining(WHITE))
+        assertEquals(180_000L, c.remaining(BLACK))
+        assertEquals(WHITE, c.active)
+
+        c.resume(100_000L)
+        c.tick(105_000L)
+        assertEquals(165_000L, c.remaining(WHITE))
+        c.press(WHITE, BLACK, 105_000L)
+        assertEquals(167_000L, c.remaining(WHITE))
+        assertEquals(BLACK, c.active)
+    }
+
+    @Test
     fun timeControlsHaveDistinctKeys() {
         val keys = TimeControl.ALL.map { it.key }
         assertEquals(keys.size, keys.toSet().size)

@@ -590,8 +590,8 @@ class BoardView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val st = state ?: return false
         if (markMode) return handleMarkTouch(event)
-        if (promoOptions.isNotEmpty()) return handlePromotion(event)
         if (!interactive) return false
+        if (promoOptions.isNotEmpty()) return handlePromotion(event)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

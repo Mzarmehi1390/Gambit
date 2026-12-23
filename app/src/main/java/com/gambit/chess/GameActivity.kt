@@ -83,6 +83,7 @@ class GameActivity : Activity() {
 
     private var thinking = false
     private var gameOver = false
+    private var paused = false
     private var generation = 0
     private var flipped = false
     private var resultTag = "*"
@@ -124,6 +125,7 @@ class GameActivity : Activity() {
 
     private lateinit var undoButton: IconButton
     private lateinit var hintButton: IconButton
+    private lateinit var pauseButton: TextView
 
     private lateinit var overlay: View
     private lateinit var overlayTitle: TextView
@@ -138,7 +140,8 @@ class GameActivity : Activity() {
             val now = SystemClock.uptimeMillis()
             clock?.tick(now)
             paintClocks()
-            val flagged = clock?.flagged() ?: -1
+            // A paused game cannot be flagged: the clocks are stopped until Resume.
+            val flagged = if (paused) -1 else clock?.flagged() ?: -1
             if (flagged >= 0 && !gameOver) {
                 val winner = if (flagged == WHITE) "Black" else "White"
                 finishGame("Time out", "$winner wins on time")
@@ -187,7 +190,7 @@ class GameActivity : Activity() {
         applyBoardStyle()
         board.refresh()
         board3d?.onResume()
-        if (!thinking && !gameOver) clock?.resume(SystemClock.uptimeMillis())
+        if (!paused && !thinking && !gameOver) clock?.resume(SystemClock.uptimeMillis())
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         refreshUi()
@@ -375,13 +378,28 @@ class GameActivity : Activity() {
         resignButton.contentDescription = "Resign"
         resignButton.setOnClickListener { resign() }
 
-        val buttons = listOf(undoButton, hintButton, flipButton, resignButton)
+        val buttons = listOf(undoButton, hintButton, flipButton)
         for (b in buttons) {
             val lp = LinearLayout.LayoutParams(0, dpi(44f), 1f)
             lp.rightMargin = dpi(8f)
             lp.leftMargin = dpi(2f)
             bar.addView(b, lp)
         }
+
+        pauseButton = pill("Pause", false)
+        pauseButton.setOnClickListener { togglePause() }
+        bar.addView(
+            pauseButton,
+            LinearLayout.LayoutParams(0, dpi(40f), 1.35f).also {
+                it.rightMargin = dpi(8f)
+                it.leftMargin = dpi(2f)
+            }
+        )
+
+        val resignLp = LinearLayout.LayoutParams(0, dpi(44f), 1f)
+        resignLp.rightMargin = dpi(8f)
+        resignLp.leftMargin = dpi(2f)
+        bar.addView(resignButton, resignLp)
         return bar
     }
 
@@ -513,7 +531,7 @@ class GameActivity : Activity() {
         applyBoardStyle()
         board.flipped = flipped
         board.state = game
-        board.interactive = !thinking && !gameOver && isHumanTurn()
+        board.interactive = !thinking && !gameOver && !paused && isHumanTurn()
         if (moveHistory.isEmpty()) {
             board.clearLastMove()
         } else {
@@ -548,6 +566,7 @@ class GameActivity : Activity() {
         keyHistory.add(game.positionKey())
         thinking = false
         gameOver = false
+        paused = false
         resultTag = "*"
         resultTitle = ""
         resultDetail = ""
@@ -567,10 +586,42 @@ class GameActivity : Activity() {
     }
 
     private fun onBoardMove(move: Int) {
-        if (thinking || gameOver) return
+        if (paused || thinking || gameOver) return
         if (mode == Mode.VS_AI && game.side != humanColor) return
         if (!game.isLegal(move)) return
         applyMove(move)
+    }
+
+    /**
+     * The Pause control: stops both clocks and locks the board for as long as it is on.
+     * The pill becomes Resume and hands the clock back to the side to move, with the
+     * increments exactly as they were.
+     */
+    private fun togglePause() {
+        if (gameOver) return
+        if (!paused) {
+            if (thinking) return
+            paused = true
+            clock?.pause(SystemClock.uptimeMillis())
+        } else {
+            paused = false
+            clock?.resume(SystemClock.uptimeMillis())
+        }
+        refreshUi()
+    }
+
+    /** Keeps the pause pill in step: Pause while the game runs, Resume while it is paused. */
+    private fun paintPause() {
+        pauseButton.text = if (paused) "Resume" else "Pause"
+        pauseButton.contentDescription = if (paused) "Resume the game" else "Pause the game"
+        pauseButton.setTextColor(if (paused) Palette.bg else Palette.text)
+        pauseButton.background = rounded(
+            if (paused) Palette.accent else Palette.cardHi,
+            14f,
+            if (paused) 0 else Palette.line,
+            1f
+        )
+        pauseButton.alpha = if (pauseButton.isEnabled) 1f else 0.42f
     }
 
     private fun applyMove(move: Int) {
@@ -669,6 +720,7 @@ class GameActivity : Activity() {
         if (gameOver) return
         gameOver = true
         thinking = false
+        paused = false
         board.interactive = false
         resultTitle = title
         resultDetail = detail
@@ -689,7 +741,7 @@ class GameActivity : Activity() {
         awardAchievements(title)
         Sounds.play(SoundEvent.END)
         persist(true)
-        paintClocks()
+        refreshUi()
     }
 
     /** Reads what the finished game says about the player and keeps what it earned. */
@@ -731,7 +783,7 @@ class GameActivity : Activity() {
     }
 
     private fun undoMove() {
-        if (thinking || moveHistory.isEmpty() || gameOver) return
+        if (paused || thinking || moveHistory.isEmpty() || gameOver) return
         generation++
         overlay.visibility = View.GONE
         board.cancelAnimation()
@@ -760,7 +812,7 @@ class GameActivity : Activity() {
     }
 
     private fun showHint() {
-        if (thinking || gameOver) return
+        if (paused || thinking || gameOver) return
         val snapshot = game.clone()
         val myGeneration = generation
         thinking = true
@@ -787,7 +839,7 @@ class GameActivity : Activity() {
     private fun refreshUi() {
         board.state = game
         board.flipped = flipped
-        board.interactive = !thinking && !gameOver && isHumanTurn()
+        board.interactive = !thinking && !gameOver && !paused && isHumanTurn()
 
         modeChip.text = headerLine()
 
@@ -799,14 +851,17 @@ class GameActivity : Activity() {
 
         statusText.text = when {
             gameOver -> ""
+            paused -> "PAUSED"
             thinking -> "ENGINE THINKING"
             game.inCheck(game.side) -> "CHECK · ${sideName(game.side).uppercase()} TO MOVE"
             else -> "${sideName(game.side).uppercase()} TO MOVE"
         }
-        statusText.setTextColor(if (!gameOver && game.inCheck(game.side)) Palette.coral else Palette.textDim)
+        statusText.setTextColor(if (!gameOver && !paused && game.inCheck(game.side)) Palette.coral else Palette.textDim)
 
-        undoButton.isEnabled = moveHistory.isNotEmpty() && !thinking && !gameOver
-        hintButton.isEnabled = !thinking && !gameOver && isHumanTurn()
+        undoButton.isEnabled = moveHistory.isNotEmpty() && !thinking && !gameOver && !paused
+        hintButton.isEnabled = !thinking && !gameOver && !paused && isHumanTurn()
+        pauseButton.isEnabled = paused || (!thinking && !gameOver)
+        paintPause()
 
         moveText.text = movesText()
         moveScroll.post { moveScroll.fullScroll(View.FOCUS_RIGHT) }
@@ -861,7 +916,7 @@ class GameActivity : Activity() {
     private fun paintClock(view: TextView, c: GameClock, color: Int) {
         val ms = c.remaining(color)
         view.text = formatClock(ms)
-        val active = !gameOver && c.active == color
+        val active = !gameOver && !paused && c.active == color
         view.setTextColor(
             when {
                 gameOver -> Palette.textDim
@@ -1031,6 +1086,7 @@ class GameActivity : Activity() {
 
         thinking = false
         gameOver = false
+        paused = false
         resultTag = "*"
         resultTitle = ""
         resultDetail = ""

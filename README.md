@@ -10,7 +10,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 |---|---|
 | **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
-| **Game** | Board (2D or 3D), clocks, move strip, hint, undo, flip, resign, result card |
+| **Game** | Board (2D or 3D), clocks, pause, move strip, hint, undo, flip, resign, result card |
 | **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN from the clipboard |
 | **Endgames** | Queen, rook and pawn drills against the engine, with a move limit and a best result |
 | **Achievements** | Six local achievements: earned ones with their date, locked ones with their condition |
@@ -39,7 +39,11 @@ bishop-pair bonus. It runs on its own thread, so the board never blocks.
 
 **Clocks** — bullet 1+0, blitz 3+2, rapid 10+0 or no clock. Only the side to move is
 charged, the increment arrives with the move, the clock pauses while the engine thinks,
-and a flag ends the game.
+and a flag ends the game. A Pause pill on the game screen stops both clocks and locks
+the board for as long as it is on: the pill turns into Resume, a paused game can be
+neither moved nor flagged, and resuming hands the clock back to the side to move with
+the increments exactly as they were. Pausing is only offered while a game is running and
+the engine is not thinking.
 
 **Review** — the same engine scores every position of a finished game. Each move is
 compared with the best move found on the same scale and classified as best, good,
@@ -204,7 +208,7 @@ gradle testDebugUnitTest
 The suite covers perft node counts for the start position and Kiwipete, castling
 legality (including castling through check), en passant, promotion, checkmate,
 stalemate, insufficient material, FEN round-trips, SAN disambiguation, make/unmake
-integrity, engine move legality, clock charging and flagging, review verdicts, the
+integrity, engine move legality, clock charging, pause and flagging, review verdicts, the
 archive codec, and every bundled puzzle and opening line.
 
 ## Build
