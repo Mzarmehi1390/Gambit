@@ -63,6 +63,13 @@ boards read the same `GameState`, so switching never touches the game, the clock
 engine; the choice is remembered, and the switch is hidden when the device has no
 OpenGL ES 2.0.
 
+**Motion** — a move on the 3D board lifts off its square, arcs over the board and settles
+on the target; a captured piece keeps its square until the moving piece lands, then it
+shrinks and fades away. A piece can also be dragged: it follows the finger lifted above
+the board while the legal-move markers stay up, and drops on the square under the finger.
+Promotion picks one of the four pieces and then plays the same arc. Only the moving
+piece's place in the world changes per frame; the board itself is laid out once.
+
 **Materials** — the board and the pieces can be made of polished wood, marble, matte
 ceramic, obsidian or ivory. The patterns are procedural, written in the fragment shader
 (grain, veins, speckle, glass, softness) over the tested surface position — no image
@@ -106,6 +113,7 @@ app/src/main/java/com/gambit/chess/
   gl/BoardGeometry.kt      squares, bevelled frame and move markers
   gl/GlBoardView.kt        GLSurfaceView, shaders, camera, picking, 3D rendering
   gl/GlSupport.kt          OpenGL ES 2.0 detection for the 2D fallback
+  gl/Motion.kt             the arc a moving piece follows, the lift of a drag
   ui/Materials.kt          the five finishes: colours, gloss and pattern strength
 app/src/test/java/com/gambit/chess/
   ChessTest.kt             rules, engine, clocks, review, puzzles, openings, archive
