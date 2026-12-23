@@ -150,6 +150,11 @@ class GameStore(context: Context) {
         get() = prefs.getString(KEY_QUALITY, QualityRules.AUTO) ?: QualityRules.AUTO
         set(value) = prefs.edit().putString(KEY_QUALITY, value).apply()
 
+    /** Whether the game plays the move, capture, check and end tones. */
+    var sound: Boolean
+        get() = prefs.getBoolean(KEY_SOUND, true)
+        set(value) = prefs.edit().putBoolean(KEY_SOUND, value).apply()
+
     var timeControlKey: String
         get() = prefs.getString(KEY_TIME_CONTROL, TimeControl.BLITZ.key) ?: TimeControl.BLITZ.key
         set(value) = prefs.edit().putString(KEY_TIME_CONTROL, value).apply()
@@ -185,6 +190,7 @@ class GameStore(context: Context) {
         private const val KEY_QUALITY = "quality"
         private const val KEY_ENDGAMES = "endgames"
         private const val KEY_ACHIEVEMENTS = "achievements"
+        private const val KEY_SOUND = "sound"
         private const val KEY_TIME_CONTROL = "time_control"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"

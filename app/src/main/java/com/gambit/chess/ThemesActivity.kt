@@ -10,6 +10,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.gambit.chess.audio.SoundEvent
+import com.gambit.chess.audio.Sounds
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.game.GameState
 import com.gambit.chess.gl.GlBoardView
@@ -124,6 +126,27 @@ class ThemesActivity : Activity() {
             setLineSpacing(dpi(2f).toFloat(), 1f)
         }
         content.addView(previewNote)
+
+        content.addView(sectionLabel("SOUND"))
+        val soundRow = ChipRow(this, listOf("Off", "On")) { index ->
+            store.sound = index == 1
+            Sounds.enabled = store.sound
+            if (store.sound) Sounds.play(SoundEvent.MOVE)
+        }
+        soundRow.index = if (store.sound) 1 else 0
+        content.addView(soundRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        content.addView(
+            label(
+                "Move, capture, check and end tones, made on the device.",
+                10f,
+                Palette.textDim,
+                "sans-serif",
+                0.01f
+            ).apply {
+                setPadding(0, dpi(8f), 0, 0)
+                setLineSpacing(dpi(2f).toFloat(), 1f)
+            }
+        )
 
         setContentView(screenRoot(column))
         paintSelection()

@@ -18,6 +18,8 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.gambit.chess.audio.SoundEvent
+import com.gambit.chess.audio.Sounds
 import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.GameFacts
@@ -149,6 +151,7 @@ class GameActivity : Activity() {
         super.onCreate(savedInstanceState)
         prepareWindow()
         store = GameStore(this)
+        Sounds.enabled = store.sound
         PieceArt.style = store.pieceStyle
         PieceArt.material = Material.byIndex(store.pieceMaterial)
 
@@ -179,6 +182,7 @@ class GameActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Sounds.enabled = store.sound
         rebuildBoardForQuality()
         applyBoardStyle()
         board.refresh()
@@ -591,6 +595,11 @@ class GameActivity : Activity() {
         board.flipped = flipped
 
         if (!checkEnd()) {
+            when {
+                game.inCheck(game.side) -> Sounds.play(SoundEvent.CHECK)
+                capture -> Sounds.play(SoundEvent.CAPTURE)
+                else -> Sounds.play(SoundEvent.MOVE)
+            }
             maybeStartEngine()
         }
         refreshUi()
@@ -678,6 +687,7 @@ class GameActivity : Activity() {
 
         store.recordFinished(resultTag, humanColor, mode == Mode.VS_AI)
         awardAchievements(title)
+        Sounds.play(SoundEvent.END)
         persist(true)
         paintClocks()
     }

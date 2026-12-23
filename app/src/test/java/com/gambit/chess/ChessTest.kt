@@ -1,5 +1,7 @@
 package com.gambit.chess
 
+import com.gambit.chess.audio.Note
+import com.gambit.chess.audio.Tone
 import com.gambit.chess.data.Achievement
 import com.gambit.chess.data.AchievementLog
 import com.gambit.chess.data.Achievements
@@ -1296,5 +1298,54 @@ class AchievementTest {
         assertEquals(5000L, decoded[Achievement.HARD_WIN.id])
         assertTrue(AchievementLog.decode("").isEmpty())
         assertTrue(AchievementLog.decode("junk").isEmpty())
+    }
+}
+
+class ToneTest {
+
+    private fun crossings(samples: ShortArray): Int {
+        var count = 0
+        var last = 0
+        for (s in samples) {
+            if (s.toInt() == 0) continue
+            val sign = if (s > 0) 1 else -1
+            if (last != 0 && sign != last) count++
+            last = sign
+        }
+        return count
+    }
+
+    @Test
+    fun aNoteHasTheLengthItAsksFor() {
+        val samples = Tone.note(440.0, 100)
+        assertEquals(Tone.SAMPLE_RATE * 100 / 1000, samples.size)
+        assertTrue(samples.isNotEmpty())
+    }
+
+    @Test
+    fun aNoteStartsQuietAndFadesOut() {
+        val samples = Tone.note(440.0, 200)
+        assertTrue("starts at silence", abs(samples.first().toInt()) < 400)
+        assertTrue("ends at silence", abs(samples.last().toInt()) < 400)
+
+        val peak = samples.maxOf { abs(it.toInt()) }
+        assertTrue("never louder than the amplitude", peak <= (Tone.AMPLITUDE * Short.MAX_VALUE).toInt() + 2)
+        assertTrue("and it does sound", peak > 2000)
+    }
+
+    @Test
+    fun aHigherPitchCrossesZeroMoreOften() {
+        val low = Tone.note(220.0, 200)
+        val high = Tone.note(880.0, 200)
+        assertTrue(crossings(high) > crossings(low) * 2)
+    }
+
+    @Test
+    fun aPhraseIsTheNotesOneAfterAnother() {
+        val phrase = Tone.phrase(listOf(Note(660.0, 100), Note(880.0, 150)))
+        assertEquals(Tone.SAMPLE_RATE * 250 / 1000, phrase.size)
+
+        val first = Tone.note(660.0, 100)
+        assertEquals(first[10], phrase[10])
     }
 }

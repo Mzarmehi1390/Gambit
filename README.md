@@ -79,6 +79,12 @@ comments in braces and variations in parentheses are skipped, and a move that is
 unreadable stops the import and names the move it failed on instead of guessing. The
 import adds nothing to the library.
 
+**Sound** — a short tone when a piece moves, a lower one when it captures, a bright one
+for check and a two-note phrase when the game ends. The tones are generated on the device
+as 16 bit samples and played with AudioTrack on their own thread, so no audio file is
+bundled and a sound never delays a move. The Sound switch in the Themes screen turns them
+off and on and the choice is stored.
+
 **Achievements** — six local achievements reached from the home screen: a first win
 against the computer, a win on Hard, a mate within ten of the player's own moves, a
 seven-day puzzle streak, a hundred puzzles solved and an opening line learned. Earned
@@ -153,6 +159,8 @@ app/src/main/java/com/gambit/chess/
   data/Pgn.kt              PGN reading: tags, move tokens, replay from the start
   data/Endgames.kt         bundled endgame drills, the finish rule, best results
   data/Achievements.kt     the six achievements, their rules and the day they were earned
+  audio/Tone.kt            the note and phrase shapes, as 16 bit samples
+  audio/Sounds.kt          the four game tones, played with AudioTrack
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
