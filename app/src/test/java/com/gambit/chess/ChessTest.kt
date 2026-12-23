@@ -1362,6 +1362,18 @@ class EndgameTest {
     }
 
     @Test
+    fun everyDrillHasALegalHintMove() {
+        for (d in Endgames.ALL) {
+            val state = GameState()
+            assertTrue(d.id, state.setFen(d.fen))
+            val before = state.toFen()
+            val move = Engine(Difficulty.MEDIUM).findBestMove(state.clone())
+            assertTrue(d.id + " hint must be a legal move", state.isLegal(move))
+            assertEquals("the hint leaves the position alone", before, state.toFen())
+        }
+    }
+
+    @Test
     fun aPromotionFinishesTheDrill() {
         val state = GameState()
         assertTrue(state.setFen("6k1/4P3/8/8/8/8/8/4K3 w - - 0 1"))

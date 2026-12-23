@@ -112,7 +112,9 @@ stored and read on the device only.
 and pawn against the bare king. The player takes the winning side against the engine and
 the drill counts as done when the mate or the promotion arrives within the move limit on
 the card. Restart plays the same position again, All drills goes back to the list, and the
-best result of every drill is kept on the device.
+best result of every drill is kept on the device. A Hint pill asks the engine for the best
+move of the drill position on a worker thread and draws it as the hint arrow on the board
+without playing it; the moves, the move limit and the best result stay untouched.
 
 **Analysis board** — reached from the home screen: a free board where both sides can be
 moved, with the evaluation bar and the engine's best move for the position sitting in

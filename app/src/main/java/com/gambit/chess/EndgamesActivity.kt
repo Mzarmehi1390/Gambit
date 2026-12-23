@@ -47,6 +47,7 @@ class EndgamesActivity : Activity() {
     private lateinit var drillBox: LinearLayout
     private lateinit var board: BoardView
     private lateinit var statusText: TextView
+    private lateinit var hintButton: TextView
 
     private val state = GameState()
     private var drill: EndgameDrill? = null
@@ -108,6 +109,8 @@ class EndgamesActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dpi(8f), 0, 0)
         }
+        hintButton = pill("Hint", false)
+        hintButton.setOnClickListener { showHint() }
         val restart = pill("Restart", false)
         restart.setOnClickListener {
             val d = drill
@@ -115,6 +118,7 @@ class EndgamesActivity : Activity() {
         }
         val all = pill("All drills", true)
         all.setOnClickListener { showList() }
+        buttons.addView(hintButton, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
         buttons.addView(restart, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
         buttons.addView(all, LinearLayout.LayoutParams(0, dpi(46f), 1f))
         drillBox.addView(buttons)
@@ -236,6 +240,7 @@ class EndgamesActivity : Activity() {
 
         listBox.visibility = View.GONE
         drillBox.visibility = View.VISIBLE
+        hintButton.isEnabled = true
         updateStatus("Your move. ${d.goal}.")
     }
 
@@ -247,6 +252,7 @@ class EndgamesActivity : Activity() {
 
         state.makeMove(move)
         playerMoves++
+        board.clearHint()
         board.setLastMove(Mv.from(move), Mv.to(move))
         board.animateMove(Mv.from(move), Mv.to(move))
         board.state = state
@@ -259,12 +265,14 @@ class EndgamesActivity : Activity() {
         if (!state.hasLegalMove()) {
             done = true
             board.interactive = false
+            hintButton.isEnabled = false
             updateStatus("Stalemate — the king has no move. Restart to try again.")
             return
         }
         if (playerMoves >= d.limitMoves) {
             done = true
             board.interactive = false
+            hintButton.isEnabled = false
             updateStatus("Out of moves after $playerMoves. Restart to try again.")
             return
         }
@@ -274,6 +282,7 @@ class EndgamesActivity : Activity() {
     private fun finishDrill(d: EndgameDrill) {
         done = true
         board.interactive = false
+        hintButton.isEnabled = false
         val updated = EndgameProgress.record(store.endgameBest(), d.id, playerMoves)
         store.saveEndgameBest(updated)
         val best = updated[d.id] ?: playerMoves
@@ -285,6 +294,7 @@ class EndgamesActivity : Activity() {
         if (!state.hasLegalMove()) return
         thinking = true
         board.interactive = false
+        hintButton.isEnabled = false
         updateStatus("Engine thinking…")
 
         val myGeneration = generation
@@ -310,6 +320,7 @@ class EndgamesActivity : Activity() {
                 if (!state.hasLegalMove()) {
                     done = true
                     board.interactive = false
+                    hintButton.isEnabled = false
                     updateStatus(
                         if (state.inCheck(state.side)) {
                             "The engine mated you. Restart to try again."
@@ -321,8 +332,45 @@ class EndgamesActivity : Activity() {
                 }
 
                 board.interactive = true
+                hintButton.isEnabled = true
                 board.refresh()
                 updateStatus("Move ${playerMoves + 1} of ${d.limitMoves}. ${d.goal}.")
+            }
+        }.start()
+    }
+
+    /**
+     * Asks the engine for the best move of the drill position on a worker thread and
+     * draws it as the hint arrow on the board. Nothing is played: the drill's moves, its
+     * move limit and the best result stay exactly where they were.
+     */
+    private fun showHint() {
+        val d = drill ?: return
+        if (thinking || done) return
+        if (state.side != playerColor) return
+        if (!state.hasLegalMove()) return
+
+        val myGeneration = generation
+        val snapshot = state.clone()
+        val restore = statusText.text.toString()
+        thinking = true
+        board.interactive = false
+        hintButton.isEnabled = false
+        updateStatus("Looking for a hint…")
+
+        Thread {
+            val move = try {
+                Engine(Difficulty.MEDIUM).findBestMove(snapshot)
+            } catch (t: Throwable) {
+                0
+            }
+            runOnUiThread {
+                if (myGeneration != generation) return@runOnUiThread
+                thinking = false
+                board.interactive = true
+                hintButton.isEnabled = true
+                if (move != 0 && state.isLegal(move)) board.showHint(move)
+                updateStatus(restore)
             }
         }.start()
     }
