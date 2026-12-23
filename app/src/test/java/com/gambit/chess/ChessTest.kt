@@ -399,6 +399,24 @@ class AnalysisTest {
         val moves = play(state, "e4", "e5", "Nf3", "Nc6")
         assertEquals(state.toFen(), Analysis.replay(moves).toFen())
     }
+
+    @Test
+    fun analyzingASavedGameStepsBackToTheStart() {
+        val played = GameState()
+        val moves = play(played, "e4", "e5", "Nf3", "Nc6", "Bc4")
+        val endFen = played.toFen()
+
+        val analysis = GameState()
+        for (m in moves) {
+            assertTrue("the saved move must be legal on the analysis board", analysis.isLegal(m))
+            analysis.makeMove(m)
+        }
+        assertEquals("the analysis opens on the game's final position", endFen, analysis.toFen())
+        assertTrue("the player can go on from there", analysis.hasLegalMove())
+
+        for (i in moves.indices.reversed()) analysis.unmakeMove()
+        assertEquals("undo walks back to the start", GameState().toFen(), analysis.toFen())
+    }
 }
 
 class ArchiveCodecTest {

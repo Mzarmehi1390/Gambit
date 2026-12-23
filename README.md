@@ -17,7 +17,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
-| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN |
+| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN, open a saved game on the analysis board |
 | **Themes** | Three board palettes, two piece renderings, coordinates, sound and vibration switches, live preview |
 
 ## What's inside
@@ -125,8 +125,10 @@ to drawing the player's own notes: a tap cycles a square from a green plan to a 
 and back to nothing, a drag from one square to another draws an arrow, and a second tap
 on Mark goes back to moving. Clear wipes every mark. Marks never touch the position: a
 move, an undo, a reset or a pasted FEN leaves them where they are, and they are drawn
-on the board surface on the 2D and the 3D board alike. Nothing played on the analysis
-board is saved as a game.
+on the board surface on the 2D and the 3D board alike. A saved game in the Library opens
+on the analysis board with its moves already played: the player can go on from the game's
+final position or Undo back through it, and the saved game is only read. Nothing played
+on the analysis board is saved as a game.
 
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
 OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen

@@ -2,6 +2,7 @@ package com.gambit.chess
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -157,7 +158,12 @@ class AnalysisActivity : Activity() {
 
         setContentView(screenRoot(column))
         applyBoard()
-        startPosition()
+        val history = intent.getIntArrayExtra(EXTRA_MOVES)
+        if (history != null && history.isNotEmpty()) {
+            loadMoves(history)
+        } else {
+            startPosition()
+        }
     }
 
     override fun onPause() {
@@ -290,6 +296,33 @@ class AnalysisActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- moves
+
+    /**
+     * Plays a saved game's moves from the start position, so the board opens on the game's
+     * final position and Undo steps back through it. The saved game is only read.
+     */
+    private fun loadMoves(history: IntArray) {
+        game.setupStart()
+        baseFen = game.toFen()
+        moves.clear()
+        for (m in history) {
+            if (!game.isLegal(m)) break
+            game.makeMove(m)
+            moves.add(m)
+        }
+        board.cancelAnimation()
+        board.clearHint()
+        if (moves.isEmpty()) {
+            board.clearLastMove()
+        } else {
+            val last = moves[moves.size - 1]
+            board.setLastMove(Mv.from(last), Mv.to(last))
+        }
+        board.state = game
+        board.interactive = true
+        board.refresh()
+        analyze()
+    }
 
     private fun startPosition() {
         game.setupStart()
@@ -460,6 +493,12 @@ class AnalysisActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_MOVES = "moves"
+
+        /** Opens the analysis board on a saved game with its moves already played. */
+        fun intent(context: android.content.Context, moves: IntArray): Intent =
+            Intent(context, AnalysisActivity::class.java).putExtra(EXTRA_MOVES, moves)
+
         private const val START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
         private const val SEARCH_DEPTH = 3
         private const val SEARCH_BUDGET_MS = 900L
