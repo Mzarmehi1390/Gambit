@@ -93,6 +93,7 @@ class OpeningsActivity : Activity() {
         board = BoardView(this)
         board.theme = BoardThemes.byIndex(store.boardTheme)
         board.boardMaterial = Material.byIndex(store.boardMaterial)
+        board.showCoordinates = store.coordinates
         PieceArt.material = Material.byIndex(store.pieceMaterial)
         board.onMove = { move -> onPlayerMove(move) }
         trainBox.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -132,6 +133,7 @@ class OpeningsActivity : Activity() {
         super.onResume()
         board.theme = BoardThemes.byIndex(store.boardTheme)
         board.boardMaterial = Material.byIndex(store.boardMaterial)
+        board.showCoordinates = store.coordinates
         PieceArt.material = Material.byIndex(store.pieceMaterial)
         board.invalidate()
     }

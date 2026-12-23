@@ -92,6 +92,7 @@ class EndgamesActivity : Activity() {
         board = BoardView(this)
         board.theme = BoardThemes.byIndex(store.boardTheme)
         board.boardMaterial = Material.byIndex(store.boardMaterial)
+        board.showCoordinates = store.coordinates
         board.onMove = { move -> onMove(move) }
         drillBox.addView(board, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -126,6 +127,7 @@ class EndgamesActivity : Activity() {
         super.onResume()
         board.theme = BoardThemes.byIndex(store.boardTheme)
         board.boardMaterial = Material.byIndex(store.boardMaterial)
+        board.showCoordinates = store.coordinates
         PieceArt.material = Material.byIndex(store.pieceMaterial)
         board.refresh()
     }

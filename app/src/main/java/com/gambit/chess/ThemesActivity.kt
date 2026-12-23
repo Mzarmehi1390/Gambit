@@ -100,6 +100,18 @@ class ThemesActivity : Activity() {
             applyStyle()
         })
 
+        content.addView(
+            label("Coordinates", 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
+                setPadding(0, dpi(8f), 0, dpi(6f))
+            }
+        )
+        val coordinatesRow = ChipRow(this, listOf("Off", "On")) { index ->
+            store.coordinates = index == 1
+            applyStyle()
+        }
+        coordinatesRow.index = if (store.coordinates) 1 else 0
+        content.addView(coordinatesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+
         content.addView(sectionLabel("PIECES"))
         for (i in PieceStyles.names.indices) {
             val row = pieceRow(i)
@@ -219,6 +231,7 @@ class ThemesActivity : Activity() {
             val view = BoardView(this).apply {
                 theme = BoardThemes.byIndex(store.boardTheme)
                 boardMaterial = Material.byIndex(store.boardMaterial)
+                showCoordinates = store.coordinates
                 interactive = false
                 state = GameState()
             }
@@ -265,6 +278,7 @@ class ThemesActivity : Activity() {
 
         preview2d?.theme = palette
         preview2d?.boardMaterial = boardFinish
+        preview2d?.showCoordinates = store.coordinates
         preview2d?.invalidate()
 
         preview3d?.theme = palette

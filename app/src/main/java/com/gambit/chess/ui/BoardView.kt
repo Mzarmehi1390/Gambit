@@ -57,6 +57,14 @@ class BoardView @JvmOverloads constructor(
             invalidate()
         }
 
+    /** Whether the file and rank letters are drawn along the board's edge. */
+    var showCoordinates = true
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     override var interactive = true
         set(value) {
             field = value
@@ -240,7 +248,7 @@ class BoardView @JvmOverloads constructor(
         drawBoardSurface(canvas)
         drawHighlights(canvas, st)
         drawMarks(canvas)
-        drawCoordinates(canvas)
+        if (showCoordinates) drawCoordinates(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
         canvas.restore()

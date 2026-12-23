@@ -18,7 +18,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
 | **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN |
-| **Themes** | Three board palettes, two piece renderings, live preview |
+| **Themes** | Three board palettes, two piece renderings, coordinates, sound and vibration switches, live preview |
 
 ## What's inside
 
@@ -64,7 +64,9 @@ is reported with the move that was expected.
 
 **Interface** — tap or drag pieces, legal-move dots, last-move and check highlights,
 animated moves, in-board promotion picker, hint arrow, undo, board flip, captured pieces
-with material count and a result card.
+with material count and a result card. A Coordinates switch in the Themes screen hides or
+shows the file and rank letters along the edge of the 2D board; the choice is stored on
+the device and the board repaints as soon as the switch changes.
 
 **3D board** — the cube button in the game header swaps the board for an OpenGL ES
 rendering of the same position: a lit board with a bevelled frame and volumetric Staunton

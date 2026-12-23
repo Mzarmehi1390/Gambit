@@ -554,6 +554,7 @@ class GameActivity : Activity() {
 
         board.theme = palette
         board.boardMaterial = boardFinish
+        board2d.showCoordinates = store.coordinates
         board3d?.pieceMaterial = pieceFinish
     }
 

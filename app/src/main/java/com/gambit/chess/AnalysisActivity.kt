@@ -232,6 +232,7 @@ class AnalysisActivity : Activity() {
     private fun applyBoardStyle() {
         board.theme = BoardThemes.byIndex(store.boardTheme)
         board.boardMaterial = Material.byIndex(store.boardMaterial)
+        board2d.showCoordinates = store.coordinates
         PieceArt.material = Material.byIndex(store.pieceMaterial)
         board3d?.pieceMaterial = Material.byIndex(store.pieceMaterial)
     }
