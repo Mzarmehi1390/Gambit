@@ -48,7 +48,11 @@ accuracy per side. Analysis runs on a worker thread with a cancel button.
 
 **Puzzles** — a bundled set of mate-in-one, mate-in-two and material-win positions, one
 per local day. A hint after the first miss, the solution after the second; the streak
-counts consecutive days and resets when a day is missed.
+counts consecutive days and resets when a day is missed. A Past puzzles button opens the
+archive of the last thirty days, newest first: a card per day with its date, the puzzle's
+theme and its goal in one line, and a tick on the days that were solved. Tapping a card
+opens that day's puzzle on the board in practice mode, answered exactly like the daily
+one, and a small local log keeps the solved days within the window.
 
 **Openings** — the Italian Game, the Sicilian Najdorf, the Queen's Gambit Declined and the
 King's Indian, each with a note per move. The app plays the other side; leaving the book
@@ -147,6 +151,7 @@ app/src/main/java/com/gambit/chess/
   GameActivity.kt          game: board, clocks, engine, saving
   ReviewActivity.kt        evaluation bar, best moves, verdicts
   PuzzlesActivity.kt       daily puzzle and streak
+  PastPuzzlesActivity.kt   the last thirty days of puzzles, with a tick on solved days
   OpeningsActivity.kt      opening trainer
   LibraryActivity.kt       saved games
   ThemesActivity.kt        board palettes and piece rendering
@@ -159,7 +164,7 @@ app/src/main/java/com/gambit/chess/
   game/Analysis.kt         review, verdicts, win percentage
   data/Archive.kt          saved-game record and its plain-text codec
   data/GameStore.kt        preferences, library, stats, progress
-  data/Puzzles.kt          bundled puzzles, rules, streak
+  data/Puzzles.kt          bundled puzzles, rules, streak, solved-day log and archive
   data/Openings.kt         bundled lines, SAN lookup, trainer
   data/Pgn.kt              PGN reading: tags, move tokens, replay from the start
   data/Endgames.kt         bundled endgame drills, the finish rule, best results

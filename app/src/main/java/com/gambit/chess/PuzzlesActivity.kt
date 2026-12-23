@@ -1,6 +1,7 @@
 package com.gambit.chess
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -61,6 +62,8 @@ class PuzzlesActivity : Activity() {
     private var puzzle: Puzzle? = null
     private var index = 0
     private var daily = true
+    /** The day whose puzzle is on the board when it came from the archive, else -1. */
+    private var day = -1L
     private var solved = false
     private var checking = false
     private var misses = 0
@@ -133,7 +136,7 @@ class PuzzlesActivity : Activity() {
         hintButton = pill("Hint", false)
         hintButton.setOnClickListener { showHint() }
         val retry = pill("Retry", false)
-        retry.setOnClickListener { load(index, daily) }
+        retry.setOnClickListener { load(index, daily, day) }
         val next = pill("Another", true)
         next.setOnClickListener {
             daily = false
@@ -144,9 +147,22 @@ class PuzzlesActivity : Activity() {
         buttons.addView(next, LinearLayout.LayoutParams(0, dpi(46f), 1f))
         column.addView(buttons)
 
+        val past = pill("Past puzzles", false)
+        past.contentDescription = "Open the past puzzles archive"
+        past.setOnClickListener { startActivity(Intent(this, PastPuzzlesActivity::class.java)) }
+        column.addView(
+            past,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)).also { it.topMargin = dpi(8f) }
+        )
+
         setContentView(screenRoot(column))
         applyBoard()
-        load(Puzzles.dailyIndex(localEpochDay()), true)
+        val archiveDay = intent.getLongExtra(EXTRA_DAY, -1L)
+        if (archiveDay >= 0) {
+            load(Puzzles.dailyIndex(archiveDay), false, archiveDay)
+        } else {
+            load(Puzzles.dailyIndex(localEpochDay()), true)
+        }
     }
 
     /** The cube button: the same 2D/3D choice the game screen uses, kept in the store. */
@@ -232,11 +248,12 @@ class PuzzlesActivity : Activity() {
         streakText.text = if (streak > 0) "STREAK $streak" else "NO STREAK"
     }
 
-    private fun load(puzzleIndex: Int, isDaily: Boolean) {
+    private fun load(puzzleIndex: Int, isDaily: Boolean, archiveDay: Long = -1L) {
         generation++
         val p = Puzzles.ALL[puzzleIndex]
         index = puzzleIndex
         daily = isDaily
+        day = if (isDaily) localEpochDay() else archiveDay
         puzzle = p
         solved = false
         checking = false
@@ -309,6 +326,7 @@ class PuzzlesActivity : Activity() {
             val next = PuzzleProgress.afterSolve(before, today)
             store.savePuzzleState(next)
         }
+        if (day >= 0) store.markPuzzleDay(day)
         store.awardAchievements(Achievements.fromPuzzles(store.puzzleState()))
         paintStreak()
     }
@@ -335,5 +353,13 @@ class PuzzlesActivity : Activity() {
         val p = puzzle ?: return
         if (solved) return
         messageText.text = "Hint: ${p.hint}"
+    }
+
+    companion object {
+        const val EXTRA_DAY = "day"
+
+        /** Opens the Puzzles screen on the puzzle of [day], answered like the daily one. */
+        fun intent(context: android.content.Context, day: Long): Intent =
+            Intent(context, PuzzlesActivity::class.java).putExtra(EXTRA_DAY, day)
     }
 }

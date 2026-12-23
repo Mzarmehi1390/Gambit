@@ -17,7 +17,9 @@ import com.gambit.chess.data.OpeningTrainer
 import com.gambit.chess.data.Openings
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
+import com.gambit.chess.data.PuzzleArchive
 import com.gambit.chess.data.PuzzleGoal
+import com.gambit.chess.data.PuzzleLog
 import com.gambit.chess.data.PuzzleProgress
 import com.gambit.chess.data.PuzzleRules
 import com.gambit.chess.data.PuzzleState
@@ -610,6 +612,72 @@ class PuzzleProgressTest {
         assertEquals(2, state.activeStreak(day + 1))
         assertEquals(2, state.activeStreak(day + 2))
         assertEquals(0, state.activeStreak(day + 3))
+    }
+}
+
+class PuzzleArchiveTest {
+
+    @Test
+    fun theArchiveIsThirtyDaysNewestFirst() {
+        val today = 20_000L
+        val days = PuzzleArchive.recent(today, emptySet())
+        assertEquals(30, PuzzleLog.DAYS)
+        assertEquals(30, days.size)
+        assertEquals(today, days.first().day)
+        assertEquals(today - 29, days.last().day)
+        for (i in days.indices) {
+            if (i > 0) assertEquals(days[i - 1].day - 1, days[i].day)
+            assertEquals(Puzzles.daily(days[i].day), days[i].puzzle)
+            assertFalse(days[i].solved)
+        }
+    }
+
+    @Test
+    fun onlyTheLoggedDaysCarryATick() {
+        val today = 20_000L
+        val solved = setOf(today, today - 5, today - 29, today - 30)
+        val days = PuzzleArchive.recent(today, solved)
+        assertEquals(30, days.size)
+        for (d in days) {
+            val tick = d.day == today || d.day == today - 5 || d.day == today - 29
+            assertEquals("day ${d.day}", tick, d.solved)
+        }
+    }
+
+    @Test
+    fun theLogRoundTripsAsPlainText() {
+        val days = setOf(19_999L, 20_000L, 12L)
+        assertEquals(days, PuzzleLog.decode(PuzzleLog.encode(days)))
+        assertTrue(PuzzleLog.decode("").isEmpty())
+        assertTrue(PuzzleLog.decode("junk,,x").isEmpty())
+    }
+
+    @Test
+    fun solvingADayAddsItToTheLog() {
+        val today = 20_000L
+        val log = PuzzleLog.afterSolve(setOf(today - 1), today, today)
+        assertTrue(log.contains(today))
+        assertTrue(log.contains(today - 1))
+        assertEquals(log, PuzzleLog.afterSolve(log, today, today))
+    }
+
+    @Test
+    fun daysPastTheWindowDropOutOfTheLog() {
+        val today = 20_000L
+        val first = today - PuzzleLog.DAYS + 1
+        val log = PuzzleLog.afterSolve(setOf(first - 1, first, today), today, today)
+        assertFalse(log.contains(first - 1))
+        assertTrue(log.contains(first))
+        assertTrue(log.contains(today))
+    }
+
+    @Test
+    fun aSolvedDayTicksItsCard() {
+        val today = 20_000L
+        val log = PuzzleLog.afterSolve(emptySet(), today - 3, today)
+        val days = PuzzleArchive.recent(today, log)
+        assertTrue(days.first { it.day == today - 3 }.solved)
+        assertFalse(days.first { it.day == today - 2 }.solved)
     }
 }
 

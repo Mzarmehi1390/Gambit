@@ -83,6 +83,15 @@ class GameStore(context: Context) {
             .apply()
     }
 
+    /** The days whose puzzle was solved, kept for the past-puzzle archive. */
+    fun puzzleDays(): Set<Long> = PuzzleLog.decode(prefs.getString(KEY_PUZZLE_DAYS, "") ?: "")
+
+    /** Adds a solved day to the log; the days past the archive window drop off. */
+    fun markPuzzleDay(day: Long) {
+        val next = PuzzleLog.afterSolve(puzzleDays(), day, localEpochDay())
+        prefs.edit().putString(KEY_PUZZLE_DAYS, PuzzleLog.encode(next)).apply()
+    }
+
     // ---------------------------------------------------------------- openings
 
     fun openingProgress(): Map<String, Int> =
@@ -181,6 +190,7 @@ class GameStore(context: Context) {
         private const val KEY_PUZZLE_BEST = "puzzle_best"
         private const val KEY_PUZZLE_SOLVED = "puzzle_solved"
         private const val KEY_PUZZLE_DAY = "puzzle_day"
+        private const val KEY_PUZZLE_DAYS = "puzzle_days"
         private const val KEY_OPENINGS = "openings"
         private const val KEY_BOARD_THEME = "board_theme"
         private const val KEY_PIECE_STYLE = "piece_style"
