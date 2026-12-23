@@ -181,7 +181,7 @@ class ThemesActivity : Activity() {
         content.addView(switches)
         content.addView(
             label(
-                "Move, capture, check and end tones, made on the device. Vibration buzzes on a move and a capture.",
+                "Move, capture, check, end and puzzle tones, made on the device. Vibration buzzes on a move and a capture.",
                 10f,
                 Palette.textDim,
                 "sans-serif",

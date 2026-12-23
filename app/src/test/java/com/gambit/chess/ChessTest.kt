@@ -2,6 +2,8 @@ package com.gambit.chess
 
 import android.view.HapticFeedbackConstants
 import com.gambit.chess.audio.Note
+import com.gambit.chess.audio.SoundEvent
+import com.gambit.chess.audio.Sounds
 import com.gambit.chess.audio.Tone
 import com.gambit.chess.data.Achievement
 import com.gambit.chess.data.AchievementLog
@@ -1587,6 +1589,28 @@ class ToneTest {
 
         val first = Tone.note(660.0, 100)
         assertEquals(first[10], phrase[10])
+    }
+
+    @Test
+    fun thePuzzleSolvedToneIsAShortRisingPhrase() {
+        val solved = Sounds.samples(SoundEvent.PUZZLE_SOLVED)
+        assertEquals(Tone.SAMPLE_RATE * 260 / 1000, solved.size)
+        assertTrue("starts quiet", abs(solved.first().toInt()) < 400)
+        assertTrue("ends quiet", abs(solved.last().toInt()) < 400)
+
+        val firstNote = Tone.note(784.0, 100).size
+        val first = solved.copyOfRange(0, firstNote)
+        val second = solved.copyOfRange(firstNote, solved.size)
+        assertTrue("the second note is higher than the first", crossings(second) > crossings(first))
+    }
+
+    @Test
+    fun thePuzzleMissToneIsLow() {
+        val miss = Sounds.samples(SoundEvent.PUZZLE_MISS)
+        val move = Sounds.samples(SoundEvent.MOVE)
+        assertEquals(Tone.SAMPLE_RATE * 120 / 1000, miss.size)
+        assertTrue("a miss sounds lower than a move", crossings(miss) < crossings(move))
+        assertTrue("it ends quiet", abs(miss.last().toInt()) < 400)
     }
 }
 

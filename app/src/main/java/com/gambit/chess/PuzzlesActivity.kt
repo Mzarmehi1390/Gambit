@@ -10,6 +10,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.gambit.chess.audio.SoundEvent
+import com.gambit.chess.audio.Sounds
 import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Puzzle
@@ -74,6 +76,7 @@ class PuzzlesActivity : Activity() {
         super.onCreate(savedInstanceState)
         prepareWindow()
         store = GameStore(this)
+        Sounds.enabled = store.sound
 
         glAvailable = GlSupport.available(this)
         use3d = glAvailable && store.board3d
@@ -231,6 +234,7 @@ class PuzzlesActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Sounds.enabled = store.sound
         if (glAvailable && use3d != store.board3d) {
             use3d = store.board3d
             applyBoard()
@@ -320,6 +324,7 @@ class PuzzlesActivity : Activity() {
         solutionText.text = "Solution: ${p.solution}"
         messageText.text = "Solved. ${p.theme}: ${p.hint}"
         hintButton.isEnabled = false
+        Sounds.play(SoundEvent.PUZZLE_SOLVED)
 
         val today = localEpochDay()
         val before = store.puzzleState()
@@ -334,6 +339,7 @@ class PuzzlesActivity : Activity() {
 
     private fun onMiss() {
         misses++
+        Sounds.play(SoundEvent.PUZZLE_MISS)
         board.interactive = true
         board.refresh()
         val p = puzzle ?: return
