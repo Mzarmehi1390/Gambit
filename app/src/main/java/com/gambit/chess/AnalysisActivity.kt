@@ -20,6 +20,7 @@ import com.gambit.chess.game.san
 import com.gambit.chess.gl.GlBoardView
 import com.gambit.chess.gl.GlSupport
 import com.gambit.chess.gl.QualityRules
+import com.gambit.chess.ui.BoardMarks
 import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
@@ -66,6 +67,12 @@ class AnalysisActivity : Activity() {
     private lateinit var bestText: TextView
     private lateinit var evalText: TextView
     private lateinit var cancelButton: TextView
+    private lateinit var fenButton: TextView
+    private lateinit var clearButton: TextView
+    private lateinit var markButton: TextView
+
+    private val marks = BoardMarks()
+    private var markMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,10 +123,13 @@ class AnalysisActivity : Activity() {
         cancelButton = pill("Cancel", false)
         cancelButton.visibility = View.GONE
         cancelButton.setOnClickListener { cancelAnalysis() }
-        val fenButton = pill("Paste FEN", false)
+        fenButton = pill("Paste FEN", false)
         fenButton.setOnClickListener { pasteFen() }
+        clearButton = pill("Clear", false)
+        clearButton.setOnClickListener { clearMarks() }
         infoRow.addView(cancelButton, LinearLayout.LayoutParams(0, dpi(38f), 1f).also { it.rightMargin = dpi(8f) })
-        infoRow.addView(fenButton, LinearLayout.LayoutParams(0, dpi(38f), 1f))
+        infoRow.addView(fenButton, LinearLayout.LayoutParams(0, dpi(38f), 1f).also { it.rightMargin = dpi(8f) })
+        infoRow.addView(clearButton, LinearLayout.LayoutParams(0, dpi(38f), 1f))
         info.addView(infoRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
             it.topMargin = dpi(10f)
         })
@@ -137,9 +147,12 @@ class AnalysisActivity : Activity() {
         flip.setOnClickListener { flipBoard() }
         val reset = pill("Reset", true)
         reset.setOnClickListener { resetBoard() }
+        markButton = pill("Mark", false)
+        markButton.setOnClickListener { toggleMark() }
         buttons.addView(undo, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
         buttons.addView(flip, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
-        buttons.addView(reset, LinearLayout.LayoutParams(0, dpi(46f), 1f))
+        buttons.addView(reset, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
+        buttons.addView(markButton, LinearLayout.LayoutParams(0, dpi(46f), 1f))
         column.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         setContentView(screenRoot(column))
@@ -210,6 +223,8 @@ class AnalysisActivity : Activity() {
             val last = moves[moves.size - 1]
             board.setLastMove(Mv.from(last), Mv.to(last))
         }
+        pushMarks()
+        applyMarkMode()
         board.refresh()
     }
 
@@ -219,6 +234,58 @@ class AnalysisActivity : Activity() {
         board.boardMaterial = Material.byIndex(store.boardMaterial)
         PieceArt.material = Material.byIndex(store.pieceMaterial)
         board3d?.pieceMaterial = Material.byIndex(store.pieceMaterial)
+    }
+
+    // ---------------------------------------------------------------- marks
+
+    /** Turns the board from moving pieces to drawing the player's own notes on it. */
+    private fun toggleMark() {
+        markMode = !markMode
+        styleMarkButton()
+        applyMarkMode()
+    }
+
+    private fun styleMarkButton() {
+        markButton.setTextColor(if (markMode) Palette.bg else Palette.text)
+        markButton.background = rounded(
+            if (markMode) Palette.accent else Palette.cardHi,
+            14f,
+            if (markMode) 0 else Palette.line,
+            1f
+        )
+    }
+
+    private fun applyMarkMode() {
+        board.setMarkMode(markMode, { sq -> onMarkSquare(sq) }, { a, b -> onMarkArrow(a, b) })
+    }
+
+    private fun onMarkSquare(sq: Int) {
+        marks.toggleSquare(sq)
+        pushMarks()
+    }
+
+    private fun onMarkArrow(from: Int, to: Int) {
+        marks.toggleArrow(from, to)
+        pushMarks()
+    }
+
+    /** Hands the marks to whichever board is showing; Clear only shows when there are any. */
+    private fun pushMarks() {
+        board.setMarks(marks.cellsCopy(), marks.arrowsCopy())
+        val drawn = !marks.isEmpty()
+        clearButton.visibility = if (drawn) View.VISIBLE else View.GONE
+        (fenButton.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val margin = if (drawn) dpi(8f) else 0
+            if (lp.rightMargin != margin) {
+                lp.rightMargin = margin
+                fenButton.layoutParams = lp
+            }
+        }
+    }
+
+    private fun clearMarks() {
+        marks.clear()
+        pushMarks()
     }
 
     // ---------------------------------------------------------------- moves

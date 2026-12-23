@@ -101,8 +101,13 @@ best result of every drill is kept on the device.
 moved, with the evaluation bar and the engine's best move for the position sitting in
 front of it, computed on a worker thread with a Cancel while it thinks. Undo steps back,
 Flip turns the board, Reset returns to the position the analysis started from, and a FEN
-on the clipboard sets a new position. Nothing played on the analysis board is saved as a
-game.
+on the clipboard sets a new position. The Mark button turns the board from moving pieces
+to drawing the player's own notes: a tap cycles a square from a green plan to a red threat
+and back to nothing, a drag from one square to another draws an arrow, and a second tap
+on Mark goes back to moving. Clear wipes every mark. Marks never touch the position: a
+move, an undo, a reset or a pasted FEN leaves them where they are, and they are drawn
+on the board surface on the 2D and the 3D board alike. Nothing played on the analysis
+board is saved as a game.
 
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
 OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen
@@ -164,6 +169,7 @@ app/src/main/java/com/gambit/chess/
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
+  ui/Marks.kt              the player's square highlights and arrows, kept apart from the game
   ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons
   ui/Components.kt         shared screen furniture: top bar, pills, chips, cards
   ui/BoardSurface.kt       what the game screen needs from a board, 2D or 3D

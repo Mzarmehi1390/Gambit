@@ -46,6 +46,7 @@ import com.gambit.chess.gl.Motion
 import com.gambit.chess.gl.Pieces
 import com.gambit.chess.gl.Quality
 import com.gambit.chess.gl.QualityRules
+import com.gambit.chess.ui.BoardMarks
 import com.gambit.chess.ui.Material
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -819,6 +820,32 @@ class GeometryTest {
     }
 
     @Test
+    fun markShapesLieFlatFacingUp() {
+        val square = BoardGeometry.square(0xFFFFFFFF.toInt())
+        check(square, 0.51f)
+        assertEquals(4, square.vertexCount)
+        assertEquals(6, square.indices.size)
+
+        val shaft = BoardGeometry.shaft(0xFFFFFFFF.toInt())
+        check(shaft, 1.01f)
+        assertEquals(4, shaft.vertexCount)
+        assertEquals(6, shaft.indices.size)
+
+        val head = BoardGeometry.arrowHead(0xFFFFFFFF.toInt())
+        check(head, 0.51f)
+        assertEquals(3, head.vertexCount)
+        assertEquals(3, head.indices.size)
+
+        for (mesh in listOf(square, shaft, head)) {
+            for (v in 0 until mesh.vertexCount) {
+                val base = v * MeshData.FLOATS
+                assertEquals("the mark lies flat", 0f, mesh.vertices[base + 1], 0.0001f)
+                assertEquals("the mark faces up", 1f, mesh.vertices[base + 4], 0.001f)
+            }
+        }
+    }
+
+    @Test
     fun squaresMapToTheBoardPlane() {
         assertEquals(-3.5f, BoardGeometry.squareX(0), 0.0001f)
         assertEquals(3.5f, BoardGeometry.squareX(7), 0.0001f)
@@ -1347,5 +1374,119 @@ class ToneTest {
 
         val first = Tone.note(660.0, 100)
         assertEquals(first[10], phrase[10])
+    }
+}
+
+class MarksTest {
+
+    @Test
+    fun aSquareCyclesPlanThreatAndOff() {
+        val marks = BoardMarks()
+        assertEquals(0, marks.cell(27))
+        assertEquals(1, marks.toggleSquare(27))
+        assertEquals(1, marks.cell(27))
+        assertEquals(2, marks.toggleSquare(27))
+        assertEquals(2, marks.cell(27))
+        assertEquals(0, marks.toggleSquare(27))
+        assertEquals(0, marks.cell(27))
+        assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun oneSquareDoesNotTouchItsNeighbour() {
+        val marks = BoardMarks()
+        marks.toggleSquare(12)
+        marks.toggleSquare(13)
+        marks.toggleSquare(13)
+        marks.toggleSquare(13)
+        assertEquals(1, marks.cell(12))
+        assertEquals(0, marks.cell(13))
+        assertEquals(0, marks.cell(11))
+    }
+
+    @Test
+    fun anOffBoardSquareIsIgnored() {
+        val marks = BoardMarks()
+        assertEquals(0, marks.toggleSquare(-1))
+        assertEquals(0, marks.toggleSquare(64))
+        assertEquals(0, marks.cell(100))
+        assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun anArrowIsDrawnThenRemoved() {
+        val marks = BoardMarks()
+        assertTrue(marks.toggleArrow(52, 36))
+        assertEquals(1, marks.arrowCount)
+        assertEquals(52, marks.arrowFrom(0))
+        assertEquals(36, marks.arrowTo(0))
+        assertFalse(marks.toggleArrow(52, 36))
+        assertEquals(0, marks.arrowCount)
+        assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun theOppositeArrowIsItsOwnArrow() {
+        val marks = BoardMarks()
+        assertTrue(marks.toggleArrow(12, 28))
+        assertTrue(marks.toggleArrow(28, 12))
+        assertEquals(2, marks.arrowCount)
+        assertEquals(28, marks.arrowFrom(1))
+        assertEquals(12, marks.arrowTo(1))
+    }
+
+    @Test
+    fun sameSquareAndOffBoardArrowsAreIgnored() {
+        val marks = BoardMarks()
+        assertFalse(marks.toggleArrow(10, 10))
+        assertFalse(marks.toggleArrow(-1, 10))
+        assertFalse(marks.toggleArrow(10, 64))
+        assertEquals(0, marks.arrowCount)
+        assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun squaresAndArrowsLiveSideBySide() {
+        val marks = BoardMarks()
+        marks.toggleSquare(12)
+        marks.toggleSquare(12)
+        marks.toggleArrow(12, 28)
+        assertEquals(2, marks.cell(12))
+        assertEquals(1, marks.arrowCount)
+        assertFalse(marks.isEmpty())
+        assertTrue(marks.toggleArrow(12, 28))
+        assertFalse(marks.isEmpty())
+        marks.toggleSquare(12)
+        assertTrue(marks.isEmpty())
+    }
+
+    @Test
+    fun clearWipesEverything() {
+        val marks = BoardMarks()
+        marks.toggleSquare(4)
+        marks.toggleSquare(5)
+        marks.toggleArrow(4, 12)
+        marks.toggleArrow(5, 13)
+        marks.clear()
+        assertTrue(marks.isEmpty())
+        assertEquals(0, marks.cell(4))
+        assertEquals(0, marks.cell(5))
+        assertEquals(0, marks.arrowCount)
+    }
+
+    @Test
+    fun theBoardGetsCopiesNotTheLiveLists() {
+        val marks = BoardMarks()
+        marks.toggleSquare(60)
+        marks.toggleArrow(52, 36)
+        val cells = marks.cellsCopy()
+        val arrows = marks.arrowsCopy()
+        marks.toggleSquare(60)
+        marks.toggleSquare(60)
+        marks.toggleArrow(52, 36)
+        assertEquals(1, cells[60])
+        assertEquals(2, arrows.size)
+        assertEquals(0, marks.cell(60))
+        assertEquals(0, marks.arrowCount)
     }
 }

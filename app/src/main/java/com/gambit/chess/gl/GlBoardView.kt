@@ -159,6 +159,20 @@ class GlBoardView @JvmOverloads constructor(
     private var promoOptions: List<Int> = emptyList()
     private var version = 0
 
+    /** The player's own notes: square highlights and arrows, read by the renderer's thread. */
+    @Volatile
+    internal var markCells = IntArray(64)
+        private set
+
+    @Volatile
+    internal var markArrows = IntArray(0)
+        private set
+
+    private var markMode = false
+    private var markSquareTapped: ((Int) -> Unit)? = null
+    private var markArrowDragged: ((Int, Int) -> Unit)? = null
+    private var markDown = -1
+
     /** The position before the last published one: what a move took is read from here. */
     private var previousSquares: IntArray? = null
     private var skipNextAnimation = false
@@ -370,6 +384,20 @@ class GlBoardView @JvmOverloads constructor(
         publish()
     }
 
+    override fun setMarks(cells: IntArray, arrows: IntArray) {
+        markCells = cells.copyOf(64)
+        markArrows = arrows.copyOf()
+        requestRender()
+    }
+
+    override fun setMarkMode(on: Boolean, onSquare: (Int) -> Unit, onArrow: (Int, Int) -> Unit) {
+        markMode = on
+        markSquareTapped = if (on) onSquare else null
+        markArrowDragged = if (on) onArrow else null
+        markDown = -1
+        requestRender()
+    }
+
     /** Steps one profile down when frames keep running slow. The setting is not touched. */
     internal fun stepDownQuality() {
         val next = QualityRules.stepDown(quality) ?: return
@@ -446,6 +474,7 @@ class GlBoardView @JvmOverloads constructor(
     // ---------------------------------------------------------------- touch
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (markMode) return handleMarkTouch(event)
         if (!interactiveValue) return false
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
@@ -462,6 +491,26 @@ class GlBoardView @JvmOverloads constructor(
             MotionEvent.ACTION_POINTER_UP -> orbiting = false
             MotionEvent.ACTION_UP -> onRelease(event)
             MotionEvent.ACTION_CANCEL -> onRelease(null)
+        }
+        return true
+    }
+
+    /** While marking, a tap on a square calls back for the square, a drag for the arrow. */
+    private fun handleMarkTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> markDown = squareAt(event.x, event.y)
+            MotionEvent.ACTION_UP -> {
+                val from = markDown
+                markDown = -1
+                if (from < 0) return true
+                val to = squareAt(event.x, event.y)
+                if (to == from) {
+                    markSquareTapped?.invoke(from)
+                } else if (to >= 0) {
+                    markArrowDragged?.invoke(from, to)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> markDown = -1
         }
         return true
     }
@@ -856,6 +905,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var discMesh: GlMesh? = null
     private var ringMesh: GlMesh? = null
     private var shadowMesh: GlMesh? = null
+    private var markMesh: GlMesh? = null
+    private var shaftMesh: GlMesh? = null
+    private var arrowHeadMesh: GlMesh? = null
 
     /** Offscreen target, used when the profile renders above or below the screen size. */
     private var fboId = 0
@@ -916,6 +968,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         discMesh = GlMesh(BoardGeometry.disc(0.145f, MARK_COLOR))
         ringMesh = GlMesh(BoardGeometry.ring(0.335f, 0.405f, RING_COLOR))
         shadowMesh = GlMesh(BoardGeometry.disc(0.5f, 0xFF000000.toInt()))
+        markMesh = GlMesh(BoardGeometry.square(0xFFFFFFFF.toInt()))
+        shaftMesh = GlMesh(BoardGeometry.shaft(0xFFFFFFFF.toInt()))
+        arrowHeadMesh = GlMesh(BoardGeometry.arrowHead(0xFFFFFFFF.toInt()))
         for (type in 1..6) pieceMeshes[type] = GlMesh(Pieces.build(type))
 
         blitProgram = GlProgram.build(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
@@ -942,6 +997,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         discMesh = null
         ringMesh = null
         shadowMesh = null
+        markMesh = null
+        shaftMesh = null
+        arrowHeadMesh = null
         blitQuad = null
         for (i in pieceMeshes.indices) pieceMeshes[i] = null
         builtVersion = -1
@@ -1170,6 +1228,47 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             ringMesh?.draw(aPos, aNormal, aColor)
         }
 
+        // The player's own notes: green plan or red threat squares, and arrows between them.
+        val markCells = view.markCells
+        val plan = BoardGeometry.rgba(MINT)
+        val threat = BoardGeometry.rgba(CORAL)
+        for (square in 0..63) {
+            val mark = markCells.getOrElse(square) { 0 }
+            if (mark == 0) continue
+            val c = if (mark == 2) threat else plan
+            GLES20.glUniform3f(uBase, c[0], c[1], c[2])
+            GLES20.glUniform1f(uAlpha, 0.38f)
+            place(BoardGeometry.squareX(square), 0.007f, BoardGeometry.squareZ(square), 0f, 1f)
+            markMesh?.draw(aPos, aNormal, aColor)
+        }
+        val arrows = view.markArrows
+        for (i in arrows.indices step 2) {
+            val from = arrows[i]
+            val to = arrows[i + 1]
+            if (from !in 0..63 || to !in 0..63 || from == to) continue
+            val fx = BoardGeometry.squareX(from)
+            val fz = BoardGeometry.squareZ(from)
+            val tx = BoardGeometry.squareX(to)
+            val tz = BoardGeometry.squareZ(to)
+            val dx = tx - fx
+            val dz = tz - fz
+            val length = sqrt(dx * dx + dz * dz)
+            if (length < 0.001f) continue
+            val c = if (markCells.getOrElse(from) { 0 } == 2) threat else plan
+            GLES20.glUniform3f(uBase, c[0], c[1], c[2])
+            GLES20.glUniform1f(uAlpha, 0.85f)
+            val angle = Math.toDegrees(Math.atan2(dx.toDouble(), dz.toDouble())).toFloat()
+            // The shaft runs to the base of the head; the head's tip sits on the target square.
+            if (length > 0.55f) {
+                placeStretch(fx, 0.008f, fz, angle, 0.12f, length - 0.5f)
+                shaftMesh?.draw(aPos, aNormal, aColor)
+            }
+            place(tx - dx / length * 0.5f, 0.009f, tz - dz / length * 0.5f, angle, 1f)
+            arrowHeadMesh?.draw(aPos, aNormal, aColor)
+        }
+        GLES20.glUniform1f(uAlpha, 1f)
+        GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+
         // Contact shadows under the pieces: soft, and only on the profiles that ask for them.
         val shadows = view.quality.shadows
         if (shadows > 0) {
@@ -1291,6 +1390,15 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         Matrix.translateM(model, 0, x, y, z)
         if (degrees != 0f) Matrix.rotateM(model, 0, degrees, 0f, 1f, 0f)
         if (scale != 1f) Matrix.scaleM(model, 0, scale, scale, scale)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+    }
+
+    /** Like [place], but stretches the mesh by [sx] across and [sz] along the board. */
+    private fun placeStretch(x: Float, y: Float, z: Float, degrees: Float, sx: Float, sz: Float) {
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, y, z)
+        if (degrees != 0f) Matrix.rotateM(model, 0, degrees, 0f, 1f, 0f)
+        Matrix.scaleM(model, 0, sx, 1f, sz)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
     }
 
