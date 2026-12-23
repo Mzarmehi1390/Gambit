@@ -92,6 +92,16 @@ class GameStore(context: Context) {
         prefs.edit().putString(KEY_OPENINGS, OpeningProgress.encode(progress)).apply()
     }
 
+    // ---------------------------------------------------------------- endgames
+
+    /** The best result per endgame drill: the fewest moves it was finished in. */
+    fun endgameBest(): Map<String, Int> =
+        EndgameProgress.decode(prefs.getString(KEY_ENDGAMES, "") ?: "")
+
+    fun saveEndgameBest(best: Map<String, Int>) {
+        prefs.edit().putString(KEY_ENDGAMES, EndgameProgress.encode(best)).apply()
+    }
+
     // ---------------------------------------------------------------- preferences
 
     var boardTheme: Int
@@ -158,6 +168,7 @@ class GameStore(context: Context) {
         private const val KEY_BOARD_MATERIAL = "board_material"
         private const val KEY_PIECE_MATERIAL = "piece_material"
         private const val KEY_QUALITY = "quality"
+        private const val KEY_ENDGAMES = "endgames"
         private const val KEY_TIME_CONTROL = "time_control"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"

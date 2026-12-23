@@ -12,6 +12,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, move strip, hint, undo, flip, resign, result card |
 | **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN from the clipboard |
+| **Endgames** | Queen, rook and pawn drills against the engine, with a move limit and a best result |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
@@ -77,6 +78,12 @@ comments in braces and variations in parentheses are skipped, and a move that is
 unreadable stops the import and names the move it failed on instead of guessing. The
 import adds nothing to the library.
 
+**Endgame drills** — reached from the home screen: king and queen, king and rook or king
+and pawn against the bare king. The player takes the winning side against the engine and
+the drill counts as done when the mate or the promotion arrives within the move limit on
+the card. Restart plays the same position again, All drills goes back to the list, and the
+best result of every drill is kept on the device.
+
 **Analysis board** — reached from the home screen: a free board where both sides can be
 moved, with the evaluation bar and the engine's best move for the position sitting in
 front of it, computed on a worker thread with a Cancel while it thinks. Undo steps back,
@@ -126,6 +133,7 @@ app/src/main/java/com/gambit/chess/
   LibraryActivity.kt       saved games
   ThemesActivity.kt        board palettes and piece rendering
   AnalysisActivity.kt      free analysis board with the engine's evaluation
+  EndgamesActivity.kt      endgame drills against the engine
   game/Chess.kt            board representation, move generation, SAN, FEN
   game/Engine.kt           search and evaluation
   game/Clock.kt            time controls and the two clocks
@@ -135,6 +143,7 @@ app/src/main/java/com/gambit/chess/
   data/Puzzles.kt          bundled puzzles, rules, streak
   data/Openings.kt         bundled lines, SAN lookup, trainer
   data/Pgn.kt              PGN reading: tags, move tokens, replay from the start
+  data/Endgames.kt         bundled endgame drills, the finish rule, best results
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion

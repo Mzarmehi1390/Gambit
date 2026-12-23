@@ -229,9 +229,15 @@ class MainActivity : Activity() {
         grid.addView(
             gridRow(
                 tile(
+                    icon = R.drawable.ic_crown,
+                    heading = "Endgames",
+                    line = "Queen, rook and pawn drills",
+                    tint = Palette.mint
+                ) { startActivity(Intent(this, EndgamesActivity::class.java)) },
+                tile(
                     icon = R.drawable.ic_scale,
                     heading = "Analysis",
-                    line = "A free board with the engine's best move",
+                    line = "Free board with the engine's best move",
                     tint = Palette.accent
                 ) { startActivity(Intent(this, AnalysisActivity::class.java)) }
             )

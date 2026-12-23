@@ -2,6 +2,10 @@ package com.gambit.chess
 
 import com.gambit.chess.data.ArchiveCodec
 import com.gambit.chess.data.ArchivedGame
+import com.gambit.chess.data.DrillGoal
+import com.gambit.chess.data.EndgameProgress
+import com.gambit.chess.data.EndgameRules
+import com.gambit.chess.data.Endgames
 import com.gambit.chess.data.OpeningProgress
 import com.gambit.chess.data.OpeningTrainer
 import com.gambit.chess.data.Openings
@@ -1120,5 +1124,72 @@ class PgnTest {
         assertTrue(Pgn.read("") is PgnRead.Failed)
         assertTrue(Pgn.read("   \n  ") is PgnRead.Failed)
         assertTrue(Pgn.read("1-0") is PgnRead.Failed)
+    }
+}
+
+class EndgameTest {
+
+    @Test
+    fun everyDrillIsAValidPosition() {
+        assertEquals(3, Endgames.ALL.size)
+        assertEquals(setOf(DrillGoal.MATE, DrillGoal.PROMOTE), Endgames.ALL.map { it.goalKind }.toSet())
+
+        for (d in Endgames.ALL) {
+            val state = GameState()
+            assertTrue(d.id, state.setFen(d.fen))
+            assertTrue(d.id + " must have legal moves", state.hasLegalMove())
+            assertFalse(d.id + " must not already be over", PuzzleRules.isMate(state))
+            assertTrue(d.limitMoves > 0)
+            assertTrue(d.goal.isNotEmpty())
+            assertTrue(d.name.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun aPromotionFinishesTheDrill() {
+        val state = GameState()
+        assertTrue(state.setFen("6k1/4P3/8/8/8/8/8/4K3 w - - 0 1"))
+        val moves = state.legalMoves()
+        var promo = 0
+        for (i in 0 until moves.size) {
+            if (Mv.promo(moves.moves[i]) == QUEEN) promo = moves.moves[i]
+        }
+        assertTrue("the pawn can promote", promo != 0)
+        state.makeMove(promo)
+        assertTrue(EndgameRules.finished(state, promo))
+    }
+
+    @Test
+    fun aMateFinishesTheDrill() {
+        val state = GameState()
+        assertTrue(state.setFen("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"))
+        val mate = Openings.findMove(state, "Ra8")
+        assertNotNull(mate)
+        state.makeMove(mate!!)
+        assertTrue(EndgameRules.finished(state, mate))
+    }
+
+    @Test
+    fun aQuietMoveDoesNotFinishTheDrill() {
+        val state = GameState()
+        val move = Openings.findMove(state, "e4")
+        assertNotNull(move)
+        state.makeMove(move!!)
+        assertFalse(EndgameRules.finished(state, move))
+    }
+
+    @Test
+    fun theBestResultIsKept() {
+        var best = emptyMap<String, Int>()
+        best = EndgameProgress.record(best, "queen-mate", 7)
+        assertEquals(7, best["queen-mate"])
+        best = EndgameProgress.record(best, "queen-mate", 9)
+        assertEquals(7, best["queen-mate"])
+        best = EndgameProgress.record(best, "queen-mate", 5)
+        assertEquals(5, best["queen-mate"])
+
+        val decoded = EndgameProgress.decode(EndgameProgress.encode(best))
+        assertEquals(5, decoded["queen-mate"])
+        assertTrue(EndgameProgress.decode("").isEmpty())
     }
 }
