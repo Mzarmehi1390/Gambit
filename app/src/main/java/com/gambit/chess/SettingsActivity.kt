@@ -37,11 +37,11 @@ import com.gambit.chess.ui.title
 import com.gambit.chess.ui.topBar
 
 /**
- * Themes: three board palettes, two piece renderings and the five finishes the board and
- * the pieces can be made of. The chosen combination is previewed on the 3D board, stored,
- * and applied to the 2D board, the captured rows and the promotion picker at once.
+ * Settings: the board palettes, the piece sets and the five finishes the board and the
+ * pieces can be made of, the graphics quality and the sound, vibration and coordinates
+ * switches. Every choice is previewed live, stored and applied at once.
  */
-class ThemesActivity : Activity() {
+class SettingsActivity : Activity() {
 
     private lateinit var store: GameStore
 
@@ -70,7 +70,7 @@ class ThemesActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
-        column.addView(topBar("Themes") { finish() })
+        column.addView(topBar("Settings") { finish() })
         previewHost = FrameLayout(this)
         column.addView(previewHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
         showPreview()

@@ -22,18 +22,6 @@ interface BoardSurface {
     fun animateMove(from: Int, to: Int)
     fun cancelAnimation()
 
-    /**
-     * The player's own notes over the board: square highlights (0 none, 1 plan, 2 threat)
-     * and arrows as from/to pairs. Boards that do not draw marks ignore them.
-     */
-    fun setMarks(cells: IntArray, arrows: IntArray) {}
-
-    /**
-     * Turns mark input on or off. While it is on, a tap calls [onSquare] and a drag calls
-     * [onArrow] instead of moving a piece. Boards that do not handle marks ignore it.
-     */
-    fun setMarkMode(on: Boolean, onSquare: (Int) -> Unit, onArrow: (Int, Int) -> Unit) {}
-
     /** Asks for a repaint: the next frame of the canvas, or the next frame of the scene. */
     fun refresh()
 }

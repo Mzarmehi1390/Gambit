@@ -32,8 +32,8 @@ import com.gambit.chess.ui.title
 import com.gambit.chess.data.localEpochDay
 
 /**
- * The home screen: the way into every part of the app. New game, the daily puzzle, the
- * opening trainer, the saved-game library and the board themes each have their own page.
+ * The home screen: the way into the game. One big Play card, the daily puzzle, the
+ * saved-game library and the settings each have their own page.
  */
 class MainActivity : Activity() {
 
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         column.addView(statsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(74f)).also { it.topMargin = dpi(12f) })
 
-        column.addView(sectionLabel("TRAIN"))
+        column.addView(sectionLabel("EXPLORE"))
         column.addView(buildGrid())
 
         column.addView(sectionLabel("ABOUT"))
@@ -203,53 +203,21 @@ class MainActivity : Activity() {
                     badge = puzzleBadge
                 ) { startActivity(Intent(this, PuzzlesActivity::class.java)) },
                 tile(
-                    icon = R.drawable.ic_book,
-                    heading = "Openings",
-                    line = "Learn four real lines move by move",
-                    tint = Palette.mint
-                ) { startActivity(Intent(this, OpeningsActivity::class.java)) }
-            )
-        )
-        grid.addView(
-            gridRow(
-                tile(
                     icon = R.drawable.ic_save,
                     heading = "Library",
                     line = "Replay, review or resume your games",
                     tint = Palette.mint
-                ) { startActivity(Intent(this, LibraryActivity::class.java)) },
-                tile(
-                    icon = R.drawable.ic_palette,
-                    heading = "Themes",
-                    line = "Three boards, two piece styles",
-                    tint = Palette.accent
-                ) { startActivity(Intent(this, ThemesActivity::class.java)) }
+                ) { startActivity(Intent(this, LibraryActivity::class.java)) }
             )
         )
         grid.addView(
             gridRow(
                 tile(
-                    icon = R.drawable.ic_crown,
-                    heading = "Endgames",
-                    line = "Queen, rook and pawn drills",
-                    tint = Palette.mint
-                ) { startActivity(Intent(this, EndgamesActivity::class.java)) },
-                tile(
-                    icon = R.drawable.ic_scale,
-                    heading = "Analysis",
-                    line = "Free board with the engine's best move",
+                    icon = R.drawable.ic_settings,
+                    heading = "Settings",
+                    line = "Board, pieces, quality, sound and vibration",
                     tint = Palette.accent
-                ) { startActivity(Intent(this, AnalysisActivity::class.java)) }
-            )
-        )
-        grid.addView(
-            gridRow(
-                tile(
-                    icon = R.drawable.ic_medal,
-                    heading = "Achievements",
-                    line = "What you have earned on this device",
-                    tint = Palette.mint
-                ) { startActivity(Intent(this, AchievementsActivity::class.java)) }
+                ) { startActivity(Intent(this, SettingsActivity::class.java)) }
             )
         )
         return grid
@@ -333,7 +301,7 @@ class MainActivity : Activity() {
     private fun showAbout() {
         val body = "A complete chess game: alpha-beta engine with quiescence search in three " +
             "strengths, full rules, clocks, game review with move classification, daily tactics, " +
-            "an opening trainer and a local library.\n\n" +
+            "a 2D and a 3D board and a local library.\n\n" +
             "Pieces — Cburnett Staunton set, CC BY-SA 3.0.\n" +
             "Icons — Lucide, ISC.\n" +
             "Both converted from their official SVG sources."

@@ -49,43 +49,13 @@
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
 
         <activity
-            android:name=".PastPuzzlesActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
-
-        <activity
-            android:name=".OpeningsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
-
-        <activity
             android:name=".LibraryActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
 
         <activity
-            android:name=".ThemesActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
-
-        <activity
-            android:name=".AnalysisActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
-
-        <activity
-            android:name=".EndgamesActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />
-
-        <activity
-            android:name=".AchievementsActivity"
+            android:name=".SettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode" />

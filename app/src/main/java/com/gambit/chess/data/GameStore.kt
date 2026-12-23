@@ -83,49 +83,6 @@ class GameStore(context: Context) {
             .apply()
     }
 
-    /** The days whose puzzle was solved, kept for the past-puzzle archive. */
-    fun puzzleDays(): Set<Long> = PuzzleLog.decode(prefs.getString(KEY_PUZZLE_DAYS, "") ?: "")
-
-    /** Adds a solved day to the log; the days past the archive window drop off. */
-    fun markPuzzleDay(day: Long) {
-        val next = PuzzleLog.afterSolve(puzzleDays(), day, localEpochDay())
-        prefs.edit().putString(KEY_PUZZLE_DAYS, PuzzleLog.encode(next)).apply()
-    }
-
-    // ---------------------------------------------------------------- openings
-
-    fun openingProgress(): Map<String, Int> =
-        OpeningProgress.decode(prefs.getString(KEY_OPENINGS, "") ?: "")
-
-    fun saveOpeningProgress(progress: Map<String, Int>) {
-        prefs.edit().putString(KEY_OPENINGS, OpeningProgress.encode(progress)).apply()
-    }
-
-    // ---------------------------------------------------------------- endgames
-
-    /** The best result per endgame drill: the fewest moves it was finished in. */
-    fun endgameBest(): Map<String, Int> =
-        EndgameProgress.decode(prefs.getString(KEY_ENDGAMES, "") ?: "")
-
-    fun saveEndgameBest(best: Map<String, Int>) {
-        prefs.edit().putString(KEY_ENDGAMES, EndgameProgress.encode(best)).apply()
-    }
-
-    // ---------------------------------------------------------------- achievements
-
-    /** The achievements earned, and the day each one was earned. */
-    fun achievements(): Map<String, Long> =
-        AchievementLog.decode(prefs.getString(KEY_ACHIEVEMENTS, "") ?: "")
-
-    fun awardAchievements(ids: List<String>) {
-        if (ids.isEmpty()) return
-        val current = achievements()
-        val next = AchievementLog.award(current, ids, System.currentTimeMillis())
-        if (next.size != current.size) {
-            prefs.edit().putString(KEY_ACHIEVEMENTS, AchievementLog.encode(next)).apply()
-        }
-    }
-
     // ---------------------------------------------------------------- preferences
 
     var boardTheme: Int
@@ -200,16 +157,12 @@ class GameStore(context: Context) {
         private const val KEY_PUZZLE_BEST = "puzzle_best"
         private const val KEY_PUZZLE_SOLVED = "puzzle_solved"
         private const val KEY_PUZZLE_DAY = "puzzle_day"
-        private const val KEY_PUZZLE_DAYS = "puzzle_days"
-        private const val KEY_OPENINGS = "openings"
         private const val KEY_BOARD_THEME = "board_theme"
         private const val KEY_PIECE_STYLE = "piece_style"
         private const val KEY_BOARD_3D = "board_3d"
         private const val KEY_BOARD_MATERIAL = "board_material"
         private const val KEY_PIECE_MATERIAL = "piece_material"
         private const val KEY_QUALITY = "quality"
-        private const val KEY_ENDGAMES = "endgames"
-        private const val KEY_ACHIEVEMENTS = "achievements"
         private const val KEY_SOUND = "sound"
         private const val KEY_HAPTICS = "haptics"
         private const val KEY_COORDINATES = "coordinates"

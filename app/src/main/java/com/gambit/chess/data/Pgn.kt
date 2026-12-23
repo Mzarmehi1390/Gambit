@@ -87,12 +87,30 @@ object Pgn {
         val state = GameState()
         val moves = ArrayList<Int>(tokens.size)
         for (token in tokens) {
-            val move = Openings.findMove(state, castling(token))
+            val move = findMove(state, castling(token))
             if (move == null) return PgnReplay(moves, token)
             state.makeMove(move)
             moves.add(move)
         }
         return PgnReplay(moves, null)
+    }
+
+    /** Removes the check and annotation marks so "Qxf7#", "Qxf7+" and "Qxf7" compare equal. */
+    private fun normalize(s: String): String = s.trim().trimEnd('+', '#', '!', '?')
+
+    /**
+     * Finds the legal move in [state] whose SAN matches [text]. Works on the move
+     * generator instead of a hand written parser, so the notation is always the one
+     * the rules produce.
+     */
+    fun findMove(state: GameState, text: String): Int? {
+        val want = normalize(text)
+        val moves = state.legalMoves()
+        for (i in 0 until moves.size) {
+            val m = moves.moves[i]
+            if (normalize(san(state, m)) == want) return m
+        }
+        return null
     }
 
     /** Drops braces comments, parenthesised variations and semicolon comments. */

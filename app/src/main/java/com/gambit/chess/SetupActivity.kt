@@ -149,7 +149,7 @@ class SetupActivity : Activity() {
             setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(12f))
             background = rounded(Palette.card, 18f, Color.argb(22, 255, 255, 255), 1f)
             isClickable = true
-            setOnClickListener { startActivity(Intent(this@SetupActivity, ThemesActivity::class.java)) }
+            setOnClickListener { startActivity(Intent(this@SetupActivity, SettingsActivity::class.java)) }
         }
         val themeLabel = label(theme.name, 12.5f, Palette.text, "sans-serif-medium", 0.02f)
         themeName = themeLabel
@@ -172,7 +172,7 @@ class SetupActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        // The board theme can be changed from the Themes page and back.
+        // The board theme can be changed from the Settings page and back.
         themeName?.text = BoardThemes.byIndex(store.boardTheme).name
     }
 

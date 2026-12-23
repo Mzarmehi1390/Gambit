@@ -5,25 +5,12 @@ import com.gambit.chess.audio.Note
 import com.gambit.chess.audio.SoundEvent
 import com.gambit.chess.audio.Sounds
 import com.gambit.chess.audio.Tone
-import com.gambit.chess.data.Achievement
-import com.gambit.chess.data.AchievementLog
-import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.ArchiveCodec
 import com.gambit.chess.data.ArchivedGame
-import com.gambit.chess.data.DrillGoal
-import com.gambit.chess.data.EndgameProgress
-import com.gambit.chess.data.EndgameRules
-import com.gambit.chess.data.Endgames
-import com.gambit.chess.data.GameFacts
-import com.gambit.chess.data.OpeningProgress
-import com.gambit.chess.data.OpeningTrainer
-import com.gambit.chess.data.Openings
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PgnShare
-import com.gambit.chess.data.PuzzleArchive
 import com.gambit.chess.data.PuzzleGoal
-import com.gambit.chess.data.PuzzleLog
 import com.gambit.chess.data.PuzzleProgress
 import com.gambit.chess.data.PuzzleRules
 import com.gambit.chess.data.PuzzleState
@@ -52,7 +39,6 @@ import com.gambit.chess.gl.Motion
 import com.gambit.chess.gl.Pieces
 import com.gambit.chess.gl.Quality
 import com.gambit.chess.gl.QualityRules
-import com.gambit.chess.ui.BoardMarks
 import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.Material
 import org.junit.Assert.assertEquals
@@ -335,7 +321,7 @@ class AnalysisTest {
     private fun play(state: GameState, vararg moves: String): List<Int> {
         val out = ArrayList<Int>()
         for (s in moves) {
-            val m = Openings.findMove(state, s)
+            val m = Pgn.findMove(state, s)
             assertNotNull("illegal move $s", m)
             state.makeMove(m!!)
             out.add(m)
@@ -512,7 +498,7 @@ class PuzzleTest {
     private fun replay(state: GameState, line: String): Boolean {
         val tokens = line.split(" ").filter { it.isNotEmpty() && !it.endsWith(".") }
         for (token in tokens) {
-            val m = Openings.findMove(state, token) ?: return false
+            val m = Pgn.findMove(state, token) ?: return false
             state.makeMove(m)
         }
         return true
@@ -658,164 +644,6 @@ class PuzzleProgressTest {
     }
 }
 
-class PuzzleArchiveTest {
-
-    @Test
-    fun theArchiveIsThirtyDaysNewestFirst() {
-        val today = 20_000L
-        val days = PuzzleArchive.recent(today, emptySet())
-        assertEquals(30, PuzzleLog.DAYS)
-        assertEquals(30, days.size)
-        assertEquals(today, days.first().day)
-        assertEquals(today - 29, days.last().day)
-        for (i in days.indices) {
-            if (i > 0) assertEquals(days[i - 1].day - 1, days[i].day)
-            assertEquals(Puzzles.daily(days[i].day), days[i].puzzle)
-            assertFalse(days[i].solved)
-        }
-    }
-
-    @Test
-    fun onlyTheLoggedDaysCarryATick() {
-        val today = 20_000L
-        val solved = setOf(today, today - 5, today - 29, today - 30)
-        val days = PuzzleArchive.recent(today, solved)
-        assertEquals(30, days.size)
-        for (d in days) {
-            val tick = d.day == today || d.day == today - 5 || d.day == today - 29
-            assertEquals("day ${d.day}", tick, d.solved)
-        }
-    }
-
-    @Test
-    fun theLogRoundTripsAsPlainText() {
-        val days = setOf(19_999L, 20_000L, 12L)
-        assertEquals(days, PuzzleLog.decode(PuzzleLog.encode(days)))
-        assertTrue(PuzzleLog.decode("").isEmpty())
-        assertTrue(PuzzleLog.decode("junk,,x").isEmpty())
-    }
-
-    @Test
-    fun solvingADayAddsItToTheLog() {
-        val today = 20_000L
-        val log = PuzzleLog.afterSolve(setOf(today - 1), today, today)
-        assertTrue(log.contains(today))
-        assertTrue(log.contains(today - 1))
-        assertEquals(log, PuzzleLog.afterSolve(log, today, today))
-    }
-
-    @Test
-    fun daysPastTheWindowDropOutOfTheLog() {
-        val today = 20_000L
-        val first = today - PuzzleLog.DAYS + 1
-        val log = PuzzleLog.afterSolve(setOf(first - 1, first, today), today, today)
-        assertFalse(log.contains(first - 1))
-        assertTrue(log.contains(first))
-        assertTrue(log.contains(today))
-    }
-
-    @Test
-    fun aSolvedDayTicksItsCard() {
-        val today = 20_000L
-        val log = PuzzleLog.afterSolve(emptySet(), today - 3, today)
-        val days = PuzzleArchive.recent(today, log)
-        assertTrue(days.first { it.day == today - 3 }.solved)
-        assertFalse(days.first { it.day == today - 2 }.solved)
-    }
-}
-
-class OpeningTest {
-
-    @Test
-    fun everyLineIsLegal() {
-        for (opening in Openings.ALL) {
-            assertEquals(opening.id, opening.moves.size, opening.notes.size)
-            val state = GameState()
-            for (i in opening.moves.indices) {
-                val m = Openings.findMove(state, opening.moves[i])
-                assertNotNull("${opening.id}: move ${i + 1} (${opening.moves[i]}) is illegal", m)
-                state.makeMove(m!!)
-            }
-            assertTrue(opening.idea.isNotEmpty())
-        }
-    }
-
-    @Test
-    fun theTrainerPlaysTheOpponentSide() {
-        val italian = Openings.byId("italian")!!
-        val trainer = OpeningTrainer(italian)
-        assertTrue(trainer.playerTurn)
-        assertNullMove(trainer.opponentMove())
-
-        val e4 = Openings.findMove(trainer.state, "e4")!!
-        assertTrue(trainer.playerMove(e4))
-        assertEquals(1, trainer.correct)
-        assertFalse(trainer.playerTurn)
-
-        val reply = trainer.opponentMove()
-        assertTrue(reply != 0)
-        assertTrue(trainer.playerTurn)
-        assertEquals("Nf3", trainer.expectedSan())
-    }
-
-    @Test
-    fun leavingTheBookIsReportedWithTheExpectedMove() {
-        val italian = Openings.byId("italian")!!
-        val trainer = OpeningTrainer(italian)
-        trainer.playerMove(Openings.findMove(trainer.state, "e4")!!)
-        trainer.opponentMove()
-
-        val book = trainer.expectedMove()!!
-        val all = trainer.state.legalMoves()
-        var offBook = 0
-        for (i in 0 until all.size) {
-            if (all.moves[i] != book) {
-                offBook = all.moves[i]
-                break
-            }
-        }
-        assertTrue(offBook != 0)
-        assertFalse(trainer.playerMove(offBook))
-        assertTrue(trainer.outOfTheory)
-        assertEquals("Nf3", trainer.missed)
-        assertEquals(1, trainer.correct)
-    }
-
-    @Test
-    fun theTrainerPlaysBlackWhenTheLineIsABlackDefence() {
-        val najdorf = Openings.byId("najdorf")!!
-        assertFalse(najdorf.trainWhite)
-        val trainer = OpeningTrainer(najdorf)
-        assertFalse(trainer.playerTurn)
-
-        // the opponent (White) starts from the book
-        assertEquals("e4", trainer.expectedSan())
-        assertTrue(trainer.opponentMove() != 0)
-        assertTrue(trainer.playerTurn)
-        assertEquals("c5", trainer.expectedSan())
-    }
-
-    @Test
-    fun progressIsRecordedPerLine() {
-        var progress = emptyMap<String, Int>()
-        progress = OpeningProgress.record(progress, "italian", 2)
-        progress = OpeningProgress.record(progress, "italian", 1)
-        assertEquals(2, progress["italian"])
-
-        val decoded = OpeningProgress.decode(OpeningProgress.encode(progress))
-        assertEquals(2, decoded["italian"])
-
-        val italian = Openings.byId("italian")!!
-        assertFalse(OpeningProgress.learned(decoded, italian))
-        val complete = OpeningProgress.record(progress, "italian", 6)
-        assertTrue(OpeningProgress.learned(complete, italian))
-    }
-
-    private fun assertNullMove(move: Int) {
-        assertEquals(0, move)
-    }
-}
-
 class GeometryTest {
 
     private fun heightOf(mesh: MeshData): Float {
@@ -928,32 +756,6 @@ class GeometryTest {
     fun markersLieFlatOnTheBoard() {
         check(BoardGeometry.disc(0.145f, 0xB8F2B24A.toInt()), 0.2f)
         check(BoardGeometry.ring(0.335f, 0.405f, 0xA0EE6B4D.toInt()), 0.45f)
-    }
-
-    @Test
-    fun markShapesLieFlatFacingUp() {
-        val square = BoardGeometry.square(0xFFFFFFFF.toInt())
-        check(square, 0.51f)
-        assertEquals(4, square.vertexCount)
-        assertEquals(6, square.indices.size)
-
-        val shaft = BoardGeometry.shaft(0xFFFFFFFF.toInt())
-        check(shaft, 1.01f)
-        assertEquals(4, shaft.vertexCount)
-        assertEquals(6, shaft.indices.size)
-
-        val head = BoardGeometry.arrowHead(0xFFFFFFFF.toInt())
-        check(head, 0.51f)
-        assertEquals(3, head.vertexCount)
-        assertEquals(3, head.indices.size)
-
-        for (mesh in listOf(square, shaft, head)) {
-            for (v in 0 until mesh.vertexCount) {
-                val base = v * MeshData.FLOATS
-                assertEquals("the mark lies flat", 0f, mesh.vertices[base + 1], 0.0001f)
-                assertEquals("the mark faces up", 1f, mesh.vertices[base + 4], 0.001f)
-            }
-        }
     }
 
     @Test
@@ -1363,186 +1165,6 @@ class PgnShareTest {
     }
 }
 
-class EndgameTest {
-
-    @Test
-    fun everyDrillIsAValidPosition() {
-        assertEquals(3, Endgames.ALL.size)
-        assertEquals(setOf(DrillGoal.MATE, DrillGoal.PROMOTE), Endgames.ALL.map { it.goalKind }.toSet())
-
-        for (d in Endgames.ALL) {
-            val state = GameState()
-            assertTrue(d.id, state.setFen(d.fen))
-            assertTrue(d.id + " must have legal moves", state.hasLegalMove())
-            assertFalse(d.id + " must not already be over", PuzzleRules.isMate(state))
-            assertTrue(d.limitMoves > 0)
-            assertTrue(d.goal.isNotEmpty())
-            assertTrue(d.name.isNotEmpty())
-        }
-    }
-
-    @Test
-    fun everyDrillHasALegalHintMove() {
-        for (d in Endgames.ALL) {
-            val state = GameState()
-            assertTrue(d.id, state.setFen(d.fen))
-            val before = state.toFen()
-            val move = Engine(Difficulty.MEDIUM).findBestMove(state.clone())
-            assertTrue(d.id + " hint must be a legal move", state.isLegal(move))
-            assertEquals("the hint leaves the position alone", before, state.toFen())
-        }
-    }
-
-    @Test
-    fun aPromotionFinishesTheDrill() {
-        val state = GameState()
-        assertTrue(state.setFen("6k1/4P3/8/8/8/8/8/4K3 w - - 0 1"))
-        val moves = state.legalMoves()
-        var promo = 0
-        for (i in 0 until moves.size) {
-            if (Mv.promo(moves.moves[i]) == QUEEN) promo = moves.moves[i]
-        }
-        assertTrue("the pawn can promote", promo != 0)
-        state.makeMove(promo)
-        assertTrue(EndgameRules.finished(state, promo))
-    }
-
-    @Test
-    fun aMateFinishesTheDrill() {
-        val state = GameState()
-        assertTrue(state.setFen("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"))
-        val mate = Openings.findMove(state, "Ra8")
-        assertNotNull(mate)
-        state.makeMove(mate!!)
-        assertTrue(EndgameRules.finished(state, mate))
-    }
-
-    @Test
-    fun aQuietMoveDoesNotFinishTheDrill() {
-        val state = GameState()
-        val move = Openings.findMove(state, "e4")
-        assertNotNull(move)
-        state.makeMove(move!!)
-        assertFalse(EndgameRules.finished(state, move))
-    }
-
-    @Test
-    fun theBestResultIsKept() {
-        var best = emptyMap<String, Int>()
-        best = EndgameProgress.record(best, "queen-mate", 7)
-        assertEquals(7, best["queen-mate"])
-        best = EndgameProgress.record(best, "queen-mate", 9)
-        assertEquals(7, best["queen-mate"])
-        best = EndgameProgress.record(best, "queen-mate", 5)
-        assertEquals(5, best["queen-mate"])
-
-        val decoded = EndgameProgress.decode(EndgameProgress.encode(best))
-        assertEquals(5, decoded["queen-mate"])
-        assertTrue(EndgameProgress.decode("").isEmpty())
-    }
-}
-
-class AchievementTest {
-
-    @Test
-    fun theSixAchievementsAreListed() {
-        assertEquals(6, Achievement.ALL.size)
-        assertEquals(6, Achievement.ALL.map { it.id }.toSet().size)
-        for (a in Achievement.ALL) {
-            assertTrue(a.title.isNotEmpty())
-            assertTrue(a.condition.isNotEmpty())
-        }
-    }
-
-    @Test
-    fun aFirstWinOnEasyEarnsTheFirstWinOnly() {
-        val earned = Achievements.fromGame(
-            GameFacts(aiGame = true, won = true, difficulty = "Easy", mate = false, playerMoves = 30)
-        )
-        assertTrue(earned.contains(Achievement.FIRST_WIN.id))
-        assertFalse(earned.contains(Achievement.HARD_WIN.id))
-        assertFalse(earned.contains(Achievement.QUICK_MATE.id))
-    }
-
-    @Test
-    fun aWinOnHardEarnsTheHardWin() {
-        val earned = Achievements.fromGame(
-            GameFacts(aiGame = true, won = true, difficulty = "Hard", mate = false, playerMoves = 30)
-        )
-        assertTrue(earned.contains(Achievement.FIRST_WIN.id))
-        assertTrue(earned.contains(Achievement.HARD_WIN.id))
-    }
-
-    @Test
-    fun aQuickMateIsReadFromThePlayersOwnMoves() {
-        val quick = Achievements.fromGame(
-            GameFacts(aiGame = true, won = true, difficulty = "Medium", mate = true, playerMoves = 10)
-        )
-        assertTrue(quick.contains(Achievement.QUICK_MATE.id))
-
-        val slow = Achievements.fromGame(
-            GameFacts(aiGame = true, won = true, difficulty = "Medium", mate = true, playerMoves = 11)
-        )
-        assertFalse(slow.contains(Achievement.QUICK_MATE.id))
-
-        val lost = Achievements.fromGame(
-            GameFacts(aiGame = true, won = false, difficulty = "Medium", mate = true, playerMoves = 10)
-        )
-        assertFalse(lost.contains(Achievement.QUICK_MATE.id))
-
-        val local = Achievements.fromGame(
-            GameFacts(aiGame = false, won = true, difficulty = "Hard", mate = true, playerMoves = 5)
-        )
-        assertTrue(local.isEmpty())
-    }
-
-    @Test
-    fun playerMovesCountsOnlyThePlayersOwnMoves() {
-        assertEquals(11, Achievements.playerMoves(21, true))
-        assertEquals(10, Achievements.playerMoves(20, true))
-        assertEquals(10, Achievements.playerMoves(20, false))
-        assertEquals(10, Achievements.playerMoves(21, false))
-    }
-
-    @Test
-    fun thePuzzleAchievementsFollowTheStoredProgress() {
-        assertTrue(Achievements.fromPuzzles(PuzzleState()).isEmpty())
-        assertTrue(Achievements.fromPuzzles(PuzzleState(streak = 7, best = 7)).contains(Achievement.WEEK_STREAK.id))
-        assertFalse(Achievements.fromPuzzles(PuzzleState(streak = 6, best = 6)).contains(Achievement.WEEK_STREAK.id))
-        assertTrue(Achievements.fromPuzzles(PuzzleState(solved = 100, best = 3)).contains(Achievement.HUNDRED_PUZZLES.id))
-        assertFalse(Achievements.fromPuzzles(PuzzleState(solved = 99, best = 3)).contains(Achievement.HUNDRED_PUZZLES.id))
-    }
-
-    @Test
-    fun aLearnedLineEarnsTheOpeningAchievement() {
-        val opening = Openings.ALL[0]
-        val playerMoves = opening.moves.indices.count { (it % 2 == 0) == opening.trainWhite }
-        assertFalse(Achievements.fromOpenings(emptyMap()).contains(Achievement.LINE_LEARNED.id))
-        assertFalse(
-            Achievements.fromOpenings(mapOf(opening.id to playerMoves - 1)).contains(Achievement.LINE_LEARNED.id)
-        )
-        assertTrue(
-            Achievements.fromOpenings(mapOf(opening.id to playerMoves)).contains(Achievement.LINE_LEARNED.id)
-        )
-    }
-
-    @Test
-    fun anAchievementKeepsTheDayItWasEarned() {
-        var log = AchievementLog.award(emptyMap(), listOf(Achievement.FIRST_WIN.id), 1000L)
-        assertEquals(1000L, log[Achievement.FIRST_WIN.id])
-
-        log = AchievementLog.award(log, listOf(Achievement.FIRST_WIN.id, Achievement.HARD_WIN.id), 5000L)
-        assertEquals(1000L, log[Achievement.FIRST_WIN.id])
-        assertEquals(5000L, log[Achievement.HARD_WIN.id])
-
-        val decoded = AchievementLog.decode(AchievementLog.encode(log))
-        assertEquals(1000L, decoded[Achievement.FIRST_WIN.id])
-        assertEquals(5000L, decoded[Achievement.HARD_WIN.id])
-        assertTrue(AchievementLog.decode("").isEmpty())
-        assertTrue(AchievementLog.decode("junk").isEmpty())
-    }
-}
-
 class ToneTest {
 
     private fun crossings(samples: ShortArray): Int {
@@ -1611,121 +1233,6 @@ class ToneTest {
         assertEquals(Tone.SAMPLE_RATE * 120 / 1000, miss.size)
         assertTrue("a miss sounds lower than a move", crossings(miss) < crossings(move))
         assertTrue("it ends quiet", abs(miss.last().toInt()) < 400)
-    }
-}
-
-class MarksTest {
-
-    @Test
-    fun aSquareCyclesPlanThreatAndOff() {
-        val marks = BoardMarks()
-        assertEquals(0, marks.cell(27))
-        assertEquals(1, marks.toggleSquare(27))
-        assertEquals(1, marks.cell(27))
-        assertEquals(2, marks.toggleSquare(27))
-        assertEquals(2, marks.cell(27))
-        assertEquals(0, marks.toggleSquare(27))
-        assertEquals(0, marks.cell(27))
-        assertTrue(marks.isEmpty())
-    }
-
-    @Test
-    fun oneSquareDoesNotTouchItsNeighbour() {
-        val marks = BoardMarks()
-        marks.toggleSquare(12)
-        marks.toggleSquare(13)
-        marks.toggleSquare(13)
-        marks.toggleSquare(13)
-        assertEquals(1, marks.cell(12))
-        assertEquals(0, marks.cell(13))
-        assertEquals(0, marks.cell(11))
-    }
-
-    @Test
-    fun anOffBoardSquareIsIgnored() {
-        val marks = BoardMarks()
-        assertEquals(0, marks.toggleSquare(-1))
-        assertEquals(0, marks.toggleSquare(64))
-        assertEquals(0, marks.cell(100))
-        assertTrue(marks.isEmpty())
-    }
-
-    @Test
-    fun anArrowIsDrawnThenRemoved() {
-        val marks = BoardMarks()
-        assertTrue(marks.toggleArrow(52, 36))
-        assertEquals(1, marks.arrowCount)
-        assertEquals(52, marks.arrowFrom(0))
-        assertEquals(36, marks.arrowTo(0))
-        assertFalse(marks.toggleArrow(52, 36))
-        assertEquals(0, marks.arrowCount)
-        assertTrue(marks.isEmpty())
-    }
-
-    @Test
-    fun theOppositeArrowIsItsOwnArrow() {
-        val marks = BoardMarks()
-        assertTrue(marks.toggleArrow(12, 28))
-        assertTrue(marks.toggleArrow(28, 12))
-        assertEquals(2, marks.arrowCount)
-        assertEquals(28, marks.arrowFrom(1))
-        assertEquals(12, marks.arrowTo(1))
-    }
-
-    @Test
-    fun sameSquareAndOffBoardArrowsAreIgnored() {
-        val marks = BoardMarks()
-        assertFalse(marks.toggleArrow(10, 10))
-        assertFalse(marks.toggleArrow(-1, 10))
-        assertFalse(marks.toggleArrow(10, 64))
-        assertEquals(0, marks.arrowCount)
-        assertTrue(marks.isEmpty())
-    }
-
-    @Test
-    fun squaresAndArrowsLiveSideBySide() {
-        val marks = BoardMarks()
-        marks.toggleSquare(12)
-        marks.toggleSquare(12)
-        marks.toggleArrow(12, 28)
-        assertEquals(2, marks.cell(12))
-        assertEquals(1, marks.arrowCount)
-        assertFalse(marks.isEmpty())
-        assertFalse(marks.toggleArrow(12, 28))
-        assertEquals(0, marks.arrowCount)
-        assertFalse(marks.isEmpty())
-        marks.toggleSquare(12)
-        assertTrue(marks.isEmpty())
-    }
-
-    @Test
-    fun clearWipesEverything() {
-        val marks = BoardMarks()
-        marks.toggleSquare(4)
-        marks.toggleSquare(5)
-        marks.toggleArrow(4, 12)
-        marks.toggleArrow(5, 13)
-        marks.clear()
-        assertTrue(marks.isEmpty())
-        assertEquals(0, marks.cell(4))
-        assertEquals(0, marks.cell(5))
-        assertEquals(0, marks.arrowCount)
-    }
-
-    @Test
-    fun theBoardGetsCopiesNotTheLiveLists() {
-        val marks = BoardMarks()
-        marks.toggleSquare(60)
-        marks.toggleArrow(52, 36)
-        val cells = marks.cellsCopy()
-        val arrows = marks.arrowsCopy()
-        marks.toggleSquare(60)
-        marks.toggleSquare(60)
-        marks.toggleArrow(52, 36)
-        assertEquals(1, cells[60])
-        assertEquals(2, arrows.size)
-        assertEquals(0, marks.cell(60))
-        assertEquals(0, marks.arrowCount)
     }
 }
 

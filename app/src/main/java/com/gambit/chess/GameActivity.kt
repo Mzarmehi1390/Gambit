@@ -19,9 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.gambit.chess.audio.SoundEvent
 import com.gambit.chess.audio.Sounds
-import com.gambit.chess.data.Achievements
 import com.gambit.chess.data.ArchivedGame
-import com.gambit.chess.data.GameFacts
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.gl.GlBoardView
 import com.gambit.chess.gl.GlSupport
@@ -526,7 +524,7 @@ class GameActivity : Activity() {
     }
 
     /**
-     * The quality setting can be changed in the Themes screen. When it differs from the
+     * The quality setting can be changed in the Settings screen. When it differs from the
      * one the 3D view was built with, the view is rebuilt: the game, the clocks and the
      * engine are not touched, they only live in the activity.
      */
@@ -767,25 +765,9 @@ class GameActivity : Activity() {
         overlay.visibility = View.VISIBLE
 
         store.recordFinished(resultTag, humanColor, mode == Mode.VS_AI)
-        awardAchievements(title)
         Sounds.play(SoundEvent.END)
         persist(true)
         refreshUi()
-    }
-
-    /** Reads what the finished game says about the player and keeps what it earned. */
-    private fun awardAchievements(title: String) {
-        if (mode != Mode.VS_AI) return
-        val playerWhite = humanColor == WHITE
-        val won = (resultTag == "1-0" && playerWhite) || (resultTag == "0-1" && !playerWhite)
-        val facts = GameFacts(
-            aiGame = true,
-            won = won,
-            difficulty = difficulty.title,
-            mate = title == "Checkmate" && won,
-            playerMoves = Achievements.playerMoves(sanHistory.size, playerWhite)
-        )
-        store.awardAchievements(Achievements.fromGame(facts))
     }
 
     private fun noteFor(title: String, detail: String): String {

@@ -222,25 +222,15 @@ class LibraryActivity : Activity() {
             buttons.addView(resume, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
         }
 
-        val analyze = pill("Analyze", false)
-        analyze.contentDescription = "Analyze ${g.title} on the analysis board"
-        analyze.setOnClickListener { startActivity(AnalysisActivity.intent(this, g.moves)) }
-        buttons.addView(analyze, LinearLayout.LayoutParams(0, dpi(40f), 1f))
-        c.addView(buttons)
-
-        val more = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dpi(6f), 0, 0)
-        }
         val share = pill("Share", false)
         share.contentDescription = "Share the PGN of ${g.title}"
         share.setOnClickListener { shareGame(g) }
-        more.addView(share, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
+        buttons.addView(share, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
 
         val delete = pill("Delete", false)
         delete.setOnClickListener { confirmDelete(g) }
-        more.addView(delete, LinearLayout.LayoutParams(0, dpi(40f), 1f))
-        c.addView(more)
+        buttons.addView(delete, LinearLayout.LayoutParams(0, dpi(40f), 0.8f))
+        c.addView(buttons)
 
         return c
     }

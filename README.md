@@ -2,30 +2,27 @@
 
 A complete Android chess game: a home screen, a mode screen, and the game itself — play a
 friend on one device, or take on the engine at Easy, Medium or Hard, with real clocks.
-Plus a daily puzzle, an opening trainer, a game review, a local library and board themes.
+Plus a daily puzzle, a game review, a local library and settings for the board, pieces,
+sound and graphics.
 
 ## The screens
 
 | Screen | What it does |
 |---|---|
-| **Home** | Stats, the way in to every mode, and the quick links to train, the library and themes |
+| **Home** | Stats, the way into the game, the daily puzzle, the library and settings |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
 | **Game** | Board (2D or 3D), clocks, pause, move strip, hint, undo, flip, resign, result card |
-| **Analysis** | Free board for both sides, evaluation bar, engine's best move, FEN to and from the clipboard |
-| **Endgames** | Queen, rook and pawn drills against the engine, with a move limit and a best result — on the 2D or the 3D board |
-| **Achievements** | Six local achievements: earned ones with their date, locked ones with their condition |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
-| **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
-| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN, open a saved game on the analysis board |
-| **Themes** | Three board palettes, two piece renderings, coordinates, sound and vibration switches, live preview |
+| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN |
+| **Settings** | Three board palettes, two piece renderings and five finishes, quality, coordinates, sound and vibration switches, live preview |
 
 ## What's inside
 
 **Rules** — full legal move generation: castling, en passant, promotion, check,
 checkmate, stalemate, the fifty-move rule, threefold repetition and insufficient
-material. Moves are written in standard algebraic notation (SAN), positions import and
-export as FEN, and finished games export as PGN.
+material. Moves are written in standard algebraic notation (SAN), and imported PGN is
+replayed through the same rules.
 
 **Engine** — alpha-beta negamax with iterative deepening, quiescence search,
 MVV-LVA capture ordering, killer and history heuristics, piece-square tables and a
@@ -52,21 +49,14 @@ accuracy per side. Analysis runs on a worker thread with a cancel button.
 
 **Puzzles** — a bundled set of mate-in-one, mate-in-two and material-win positions, one
 per local day. A hint after the first miss, the solution after the second; the streak
-counts consecutive days and resets when a day is missed. A Past puzzles button opens the
-archive of the last thirty days, newest first: a card per day with its date, the puzzle's
-theme and its goal in one line, and a tick on the days that were solved. Tapping a card
-opens that day's puzzle on the board in practice mode, answered exactly like the daily
-one, and a small local log keeps the solved days within the window.
-
-**Openings** — the Italian Game, the Sicilian Najdorf, the Queen's Gambit Declined and the
-King's Indian, each with a note per move. The app plays the other side; leaving the book
-is reported with the move that was expected.
+counts consecutive days and resets when a day is missed. Another loads a practice position
+from the set.
 
 **Interface** — tap or drag pieces, legal-move dots, last-move and check highlights,
 animated moves, in-board promotion picker, hint arrow, undo, board flip, captured pieces
 with material count and a result card. The result card's Swap sides button starts a
 rematch with the same opponent, difficulty and time control but the other colour — the
-board flipped in a two-player game. A Coordinates switch in the Themes screen hides or
+board flipped in a two-player game. A Coordinates switch in the Settings screen hides or
 shows the file and rank letters along the edge of the 2D board; the choice is stored on
 the device and the board repaints as soon as the switch changes.
 
@@ -100,47 +90,13 @@ only reads the saved game — it never changes it.
 for check, a two-note phrase when the game ends, and in the puzzles a short rising phrase
 when one is solved and a low tone on a wrong move. The tones are generated on the device
 as 16 bit samples and played with AudioTrack on their own thread, so no audio file is
-bundled and a sound never delays a move. The Sound switch in the Themes screen turns them
+bundled and a sound never delays a move. The Sound switch in the Settings screen turns them
 off and on, the puzzle tones included, and the choice is stored. Beside it, the Vibration
 switch turns off the buzz a move and a capture give in the game and is stored on its own;
 turning it on gives one short buzz so the player can feel it work.
 
-**Achievements** — six local achievements reached from the home screen: a first win
-against the computer, a win on Hard, a mate within ten of the player's own moves, a
-seven-day puzzle streak, a hundred puzzles solved and an opening line learned. Earned
-ones show the day they were earned, locked ones show their condition; everything is
-stored and read on the device only.
-
-**Endgame drills** — reached from the home screen: king and queen, king and rook or king
-and pawn against the bare king. The player takes the winning side against the engine and
-the drill counts as done when the mate or the promotion arrives within the move limit on
-the card. Restart plays the same position again, All drills goes back to the list, and the
-best result of every drill is kept on the device. A Hint pill asks the engine for the best
-move of the drill position on a worker thread and draws it as the hint arrow on the board
-without playing it; the moves, the move limit and the best result stay untouched. The
-drill board follows the same stored 2D/3D choice as the other boards: the cube switch in
-the drill view's top bar swaps it, with the position, the legal-move markers, the last
-move and the hint arrow redrawn on the 3D board, and switching never resets the drill,
-its move count, its move limit or its best result.
-
-**Analysis board** — reached from the home screen: a free board where both sides can be
-moved, with the evaluation bar and the engine's best move for the position sitting in
-front of it, computed on a worker thread with a Cancel while it thinks. Undo steps back,
-Flip turns the board, Reset returns to the position the analysis started from, a FEN on
-the clipboard sets a new position, and the Copy FEN pill puts the FEN of the position on
-the board on the clipboard with a short note saying it was copied — the position, the
-moves and the marks stay as they were. The Mark button turns the board from moving pieces
-to drawing the player's own notes: a tap cycles a square from a green plan to a red threat
-and back to nothing, a drag from one square to another draws an arrow, and a second tap
-on Mark goes back to moving. Clear wipes every mark. Marks never touch the position: a
-move, an undo, a reset or a pasted FEN leaves them where they are, and they are drawn
-on the board surface on the 2D and the 3D board alike. A saved game in the Library opens
-on the analysis board with its moves already played: the player can go on from the game's
-final position or Undo back through it, and the saved game is only read. Nothing played
-on the analysis board is saved as a game.
-
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
-OpenGL ES version, cores, screen size and GPU name, and overridable in the Themes screen
+OpenGL ES version, cores, screen size and GPU name, and overridable in the Settings screen
 (Auto, High, Balanced, Performance). High renders the scene 1.3× larger and scales it down
 for anti-aliasing with soft shadows; Balanced renders at screen resolution with a simple
 contact shadow; Performance renders at 72% of the screen with no shadows and no
@@ -160,7 +116,7 @@ piece's place in the world changes per frame; the board itself is laid out once.
 ceramic, obsidian or ivory. The patterns are procedural, written in the fragment shader
 (grain, veins, speckle, glass, softness) over the tested surface position — no image
 files, no textures to download. The board keeps its palette colours and takes the finish
-of the chosen material; the pieces take its light and dark side. The Themes screen picks
+of the chosen material; the pieces take its light and dark side. The Settings screen picks
 both finishes and previews the combination on the 3D board, and the choice reaches the
 2D board surface, the captured rows and the promotion picker at the same time.
 
@@ -177,30 +133,21 @@ app/src/main/java/com/gambit/chess/
   GameActivity.kt          game: board, clocks, engine, saving
   ReviewActivity.kt        evaluation bar, best moves, verdicts
   PuzzlesActivity.kt       daily puzzle and streak
-  PastPuzzlesActivity.kt   the last thirty days of puzzles, with a tick on solved days
-  OpeningsActivity.kt      opening trainer
   LibraryActivity.kt       saved games
-  ThemesActivity.kt        board palettes and piece rendering
-  AnalysisActivity.kt      free analysis board with the engine's evaluation
-  EndgamesActivity.kt      endgame drills against the engine
-  AchievementsActivity.kt  the achievements earned and locked on this device
+  SettingsActivity.kt      board palettes, pieces, quality and switches
   game/Chess.kt            board representation, move generation, SAN, FEN
   game/Engine.kt           search and evaluation
   game/Clock.kt            time controls and the two clocks
   game/Analysis.kt         review, verdicts, win percentage
   data/Archive.kt          saved-game record and its plain-text codec
-  data/GameStore.kt        preferences, library, stats, progress
-  data/Puzzles.kt          bundled puzzles, rules, streak, solved-day log and archive
-  data/Openings.kt         bundled lines, SAN lookup, trainer
-  data/Pgn.kt              PGN reading and sharing: tags, move tokens, replay from the start
-  data/Endgames.kt         bundled endgame drills, the finish rule, best results
-  data/Achievements.kt     the six achievements, their rules and the day they were earned
+  data/GameStore.kt        preferences, library, stats, puzzle streak
+  data/Puzzles.kt          bundled puzzles, rules and streak
+  data/Pgn.kt              PGN reading, SAN lookup and sharing
   audio/Tone.kt            the note and phrase shapes, as 16 bit samples
-  audio/Sounds.kt          the four game tones, played with AudioTrack
+  audio/Sounds.kt          the game and puzzle tones, played with AudioTrack
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
-  ui/Marks.kt              the player's square highlights and arrows, kept apart from the game
   ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons
   ui/Components.kt         shared screen furniture: top bar, pills, chips, cards
   ui/Haptics.kt            the move and capture buzzes, behind the Vibration switch
@@ -214,7 +161,7 @@ app/src/main/java/com/gambit/chess/
   gl/Quality.kt            the three profiles, the device pick and the frame budget
   ui/Materials.kt          the five finishes: colours, gloss and pattern strength
 app/src/test/java/com/gambit/chess/
-  ChessTest.kt             rules, engine, clocks, review, puzzles, openings, archive
+  ChessTest.kt             rules, engine, clocks, review, puzzles, PGN, archive, sound
 ```
 
 ## Tests
@@ -226,8 +173,9 @@ gradle testDebugUnitTest
 The suite covers perft node counts for the start position and Kiwipete, castling
 legality (including castling through check), en passant, promotion, checkmate,
 stalemate, insufficient material, FEN round-trips, SAN disambiguation, make/unmake
-integrity, engine move legality, clock charging, pause and flagging, review verdicts, the
-archive codec, and every bundled puzzle and opening line.
+integrity, engine move legality, clock charging, pause and flagging, review verdicts, PGN
+reading and sharing, the archive codec, every bundled puzzle, the sound shapes and the
+haptics.
 
 ## Build
 

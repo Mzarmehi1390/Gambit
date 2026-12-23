@@ -5,7 +5,7 @@ import android.view.View
 
 /**
  * The short buzzes a move and a capture give in the game, behind the Vibration switch
- * in the Themes screen. With the switch off nothing buzzes; turning it on gives one short
+ * in the Settings screen. With the switch off nothing buzzes; turning it on gives one short
  * buzz so the player can feel it work. A buzz never delays a move.
  */
 object Haptics {

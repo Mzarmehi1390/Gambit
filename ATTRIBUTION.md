@@ -10,9 +10,7 @@ projects. Both are used unmodified; nothing was redrawn by hand.
 - Library: [Lucide](https://lucide.dev) — a community icon set of 1500+ consistent 24px
   stroke icons.
 - Files used: `plus`, `undo-2`, `lightbulb`, `arrow-up-down`, `flag`, `settings-2`,
-  `play`, `puzzle`, `book-open`, `save`, `palette`, `arrow-left`, `chevron-left`,
-  `chevron-right`, `clock`, `users`, `bot`, `flame`, `check`, `x`, `rotate-ccw`, `trophy`,
-  `box`, `scale`, `crown`, `medal`.
+  `puzzle`, `save`, `arrow-left`, `chevron-left`, `chevron-right`, `box`.
 - Converted from the official SVG sources to Android vector drawables: the `d` attributes,
   stroke width (2), round caps and round joins are unchanged. Only the stroke colour is
   fixed to white so the drawable can be tinted at runtime; `circle` and `rect` elements

@@ -12,8 +12,8 @@ logic, is covered by a test. Nothing here is simulated.
 | Two players on one device | Yes | — | — | Done |
 | Computer opponent, several strengths | 3 levels | Many | Many | Done |
 | Move list in SAN, undo, board flip, hint, resign | Yes | Yes | Yes | Done |
-| FEN import/export | Yes | Yes | Yes | Done |
-| PGN export | Yes (clipboard) | Yes | Yes | Done |
+| FEN import/export | No | Yes | Yes | Not in the focused build |
+| PGN export | Yes (share sheet) | Yes | Yes | Done |
 | Time controls and clocks | Yes — 1+0, 3+2, 10+0, no clock | Yes | Yes | Done |
 | Saved games, resume | Yes — local library | Yes | Yes | Done |
 | Board and piece themes | Yes — 3 boards, 2 piece renderings, 5 materials | Many | Many | Done |
@@ -29,7 +29,7 @@ logic, is covered by a test. Nothing here is simulated.
 | Elo rating, matchmaking | No | Needs a server and accounts |
 | Global leaderboards, rankings | No | Needs a server |
 | Tournaments, clubs, teams | No | Needs a server |
-| Achievements, seasonal challenges | No | Planned (local achievements are feasible) |
+| Achievements, seasonal challenges | No | Not in the focused build |
 
 ## Chess intelligence
 
@@ -39,9 +39,9 @@ logic, is covered by a test. Nothing here is simulated.
 | Move classification (blunder / mistake / inaccuracy) | Yes — best move versus played move at the same depth | Done — tested |
 | Evaluation bar and game review | Yes — per-ply review, accuracy per side | Done |
 | Daily puzzles, tactics | Yes — 11 bundled positions, daily streak | Done |
-| Opening trainer | Yes — 4 lines, out-of-theory detection | Done |
+| Opening trainer | No | Not in the focused build |
 | Opening explorer | No — needs an opening database | Not planned for v1 |
-| Endgame drills | No | Planned — bundled position sets |
+| Endgame drills | No | Not in the focused build |
 | Coaching, adaptive difficulty | No | Planned after move classification |
 
 ## Performance
