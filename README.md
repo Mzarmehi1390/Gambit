@@ -149,6 +149,7 @@ app/src/main/java/com/gambit/chess/
   audio/Tone.kt            the note and phrase shapes, as 16 bit samples
   audio/Sounds.kt          the game and puzzle tones, played with AudioTrack
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
+  ui/Motion.kt             the shared motion language: entrances, spring presses, pulses
   ui/PieceArt.kt           piece rendering, rasterised once then scaled
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
   ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons

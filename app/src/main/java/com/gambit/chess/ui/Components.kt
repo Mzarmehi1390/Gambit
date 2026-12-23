@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.gambit.chess.data.GameStore
 
 /** A filled or outlined pill button. */
 fun Context.pill(caption: String, filled: Boolean, accent: Int = Palette.accent): TextView = TextView(this).apply {
@@ -23,6 +24,7 @@ fun Context.pill(caption: String, filled: Boolean, accent: Int = Palette.accent)
     setTextColor(if (filled) Palette.bg else Palette.text)
     background = rounded(if (filled) accent else Palette.cardHi, 14f, if (filled) 0 else Palette.line, 1f)
     isClickable = true
+    Motion.press(this)
 }
 
 /** A small, wide-tracked label that introduces a group of controls. */
@@ -71,9 +73,10 @@ fun Context.topBar(
     return row
 }
 
-/** Sets up the window colours and makes sure the piece art is ready. */
+/** Sets up the window colours, the piece art and the vibration switch. */
 fun Activity.prepareWindow() {
     PieceArt.attach(this)
+    Haptics.enabled = GameStore(this).haptics
     window.statusBarColor = Palette.bg
     window.navigationBarColor = Palette.bg
 }
@@ -128,9 +131,12 @@ class ChipRow(
                 gravity = Gravity.CENTER
                 isClickable = true
                 setOnClickListener {
+                    val changed = index != i
                     index = i
+                    if (changed) Motion.pulse(this)
                     onPick(i)
                 }
+                Motion.press(this)
             }
             val lp = LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
             lp.rightMargin = context.dpi(7f)

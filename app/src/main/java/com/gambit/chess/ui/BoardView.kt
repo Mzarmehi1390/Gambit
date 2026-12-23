@@ -158,6 +158,12 @@ class BoardView @JvmOverloads constructor(
     }
 
     override fun animateMove(from: Int, to: Int) {
+        if (!Motion.enabled(context)) {
+            // Animations are turned off in the system settings: the piece is simply there.
+            animating = false
+            invalidate()
+            return
+        }
         animFrom = from
         animTo = to
         animStart = SystemClock.uptimeMillis()

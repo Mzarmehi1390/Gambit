@@ -1,5 +1,6 @@
 package com.gambit.chess.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -13,16 +14,71 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import com.gambit.chess.R
 import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.TYPE_VALUES
+import kotlin.math.abs
 import kotlin.math.min
 
 class BackdropView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private var drift = 0.5f
+    private var drawnDrift = -1f
+    private var driftAnim: ValueAnimator? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startDrift()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopDrift()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) startDrift() else stopDrift()
+    }
+
+    /** The slow parallax: the two glows drift against each other behind the content. */
+    private fun startDrift() {
+        if (driftAnim != null) return
+        if (!Motion.enabled(context)) {
+            drift = 0.5f
+            drawnDrift = -1f
+            invalidate()
+            return
+        }
+        driftAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 16_000L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                val phase = anim.animatedValue as Float
+                // A drift this slow does not need a redraw every frame: about a dozen a
+                // second stays smooth and leaves the frame budget to the content.
+                if (abs(phase - drawnDrift) >= 0.004f) {
+                    drift = phase
+                    drawnDrift = phase
+                    invalidate()
+                }
+            }
+            start()
+        }
+    }
+
+    private fun stopDrift() {
+        driftAnim?.cancel()
+        driftAnim = null
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (width == 0 || height == 0) return
@@ -32,15 +88,20 @@ class BackdropView @JvmOverloads constructor(context: Context, attrs: AttributeS
         )
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
 
+        // The glows sway in opposite directions: a quiet parallax behind the content.
+        val t = drift * 2f - 1f
+        val sway = t * width * 0.04f
+        val lift = t * height * 0.02f
+
         glow.shader = RadialGradient(
-            width * 0.82f, height * 0.06f, width * 0.75f,
+            width * 0.82f - sway, height * 0.06f + lift, width * 0.75f,
             intArrayOf(Color.argb(38, 242, 178, 74), Color.argb(0, 242, 178, 74)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glow)
 
         glow.shader = RadialGradient(
-            width * 0.05f, height * 0.92f, width * 0.8f,
+            width * 0.05f + sway, height * 0.92f - lift, width * 0.8f,
             intArrayOf(Color.argb(30, 90, 210, 168), Color.argb(0, 90, 210, 168)),
             null, Shader.TileMode.CLAMP
         )
@@ -179,6 +240,22 @@ class IconButton(
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
         invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (isEnabled) Motion.dip(this)
+            MotionEvent.ACTION_UP -> {
+                if (isEnabled) {
+                    Motion.release(this)
+                    Motion.tap(this)
+                } else {
+                    Motion.release(this)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> Motion.release(this)
+        }
+        return super.onTouchEvent(event)
     }
 
     override fun onDraw(canvas: Canvas) {

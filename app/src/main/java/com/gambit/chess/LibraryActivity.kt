@@ -17,6 +17,7 @@ import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PgnShare
 import com.gambit.chess.game.formatClockMs
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
@@ -35,6 +36,7 @@ class LibraryActivity : Activity() {
 
     private lateinit var store: GameStore
     private lateinit var list: LinearLayout
+    private var entered = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,7 +47,8 @@ class LibraryActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
-        column.addView(topBar("Library") { finish() })
+        val top = topBar("Library") { finish() }
+        column.addView(top)
 
         val importRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -69,6 +72,7 @@ class LibraryActivity : Activity() {
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(screenRoot(column))
+        Motion.enter(this, 20L, 60L, 14f, top, importRow)
         refresh()
     }
 
@@ -152,6 +156,7 @@ class LibraryActivity : Activity() {
                     setPadding(0, dpi(24f), 0, 0)
                 }
             )
+            animateListIfFirstTime()
             return
         }
 
@@ -161,6 +166,16 @@ class LibraryActivity : Activity() {
                 it.bottomMargin = dpi(6f)
             })
         }
+        animateListIfFirstTime()
+    }
+
+    /** The rows cascade in the first time the screen opens; later refreshes stay still. */
+    private fun animateListIfFirstTime() {
+        if (entered) return
+        entered = true
+        val views = ArrayList<View>()
+        for (i in 0 until list.childCount) views.add(list.getChildAt(i))
+        if (views.isNotEmpty()) Motion.enter(this, 80L, 45L, 14f, *views.toTypedArray())
     }
 
     private fun card(g: ArchivedGame): View {
@@ -172,6 +187,7 @@ class LibraryActivity : Activity() {
             contentDescription = "Open ${g.title} in review"
             setOnClickListener { startActivity(ReviewActivity.intent(this@LibraryActivity, g.moves)) }
         }
+        Motion.press(c)
 
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(title(g.title, 15f, Palette.text, 0.01f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

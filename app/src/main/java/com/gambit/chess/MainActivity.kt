@@ -17,14 +17,11 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -41,6 +38,7 @@ import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dp
@@ -49,6 +47,7 @@ import com.gambit.chess.ui.iconView
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.title
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -186,34 +185,21 @@ class MainActivity : Activity() {
             }
         )
 
-        springPress(play, puzzles, library, settings)
-
-        // Every piece of the screen starts hidden and eases in, one after another.
-        wordmark.alpha = 0f
-        wordmark.translationY = dp(24f)
-        tagline.alpha = 0f
-        tagline.translationY = dp(14f)
-        play.alpha = 0f
-        play.translationY = dp(22f)
-        play.scaleX = 0.94f
-        play.scaleY = 0.94f
-        puzzles.alpha = 0f
-        puzzles.translationY = dp(18f)
-        library.alpha = 0f
-        library.translationY = dp(18f)
-        settings.alpha = 0f
-        settings.scaleX = 0.8f
-        settings.scaleY = 0.8f
-        heroPiece.alpha = 0f
-        heroPiece.scaleX = 0.82f
-        heroPiece.scaleY = 0.82f
+        Motion.press(play)
 
         setContentView(root)
 
-        root.post {
-            entrance(curtain, wordmark, tagline, play, puzzles, library, settings)
-            startAmbient()
+        if (Motion.enabled(this)) {
+            curtain.animate().alpha(0f).setDuration(800L).setStartDelay(60L)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction { curtain.visibility = View.GONE }
+                .start()
+        } else {
+            curtain.visibility = View.GONE
         }
+        Motion.pop(heroPiece, 60L)
+        Motion.enter(this, 120L, 70L, 16f, wordmark, tagline, play, puzzles, library, settings)
+        startAmbient()
     }
 
     override fun onResume() {
@@ -300,44 +286,13 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- motion
 
-    private fun entrance(
-        curtain: View,
-        wordmark: View,
-        tagline: View,
-        play: View,
-        puzzles: View,
-        library: View,
-        settings: View
-    ) {
-        curtain.animate().alpha(0f).setDuration(800L).setStartDelay(60L)
-            .setInterpolator(DecelerateInterpolator())
-            .withEndAction { curtain.visibility = View.GONE }
-            .start()
-        heroPiece.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(640L).setStartDelay(160L)
-            .setInterpolator(OvershootInterpolator(1.3f))
-            .start()
-        wordmark.animate().alpha(1f).translationY(0f).setDuration(520L).setStartDelay(270L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        tagline.animate().alpha(1f).translationY(0f).setDuration(460L).setStartDelay(350L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        play.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(560L).setStartDelay(440L)
-            .setInterpolator(OvershootInterpolator(1.1f))
-            .start()
-        puzzles.animate().alpha(1f).translationY(0f).setDuration(440L).setStartDelay(550L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        library.animate().alpha(1f).translationY(0f).setDuration(440L).setStartDelay(630L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        settings.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420L).setStartDelay(700L)
-            .setInterpolator(OvershootInterpolator(2f))
-            .start()
-    }
-
     /** The slow turn of the board and the float of the knight, running while home is open. */
     private fun startAmbient() {
+        if (!Motion.enabled(this)) {
+            heroPiece.translationY = 0f
+            heroPiece.rotation = 0f
+            return
+        }
         if (orbit == null) {
             hero3d?.let { board ->
                 orbit = ValueAnimator.ofFloat(-24f, 336f).apply {
@@ -373,36 +328,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The springy answer every button gives to a finger: it dips, then bounces back. */
-    private fun springPress(vararg targets: View) {
-        for (view in targets) {
-            view.setOnTouchListener { v, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.animate().cancel()
-                        v.alpha = 1f
-                        v.translationY = 0f
-                        v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
-                            .setInterpolator(DecelerateInterpolator())
-                            .start()
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.animate().cancel()
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(300L)
-                            .setInterpolator(OvershootInterpolator(3f))
-                            .start()
-                        if (event.actionMasked == MotionEvent.ACTION_UP && Haptics.enabled) {
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        }
-                    }
-                }
-                false
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- pieces of the screen
-
     private fun playBackground(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM,
         intArrayOf(Color.parseColor("#FFC96E"), Color.parseColor("#EBA13A"))
@@ -428,6 +353,7 @@ class MainActivity : Activity() {
             contentDescription = heading
             setOnClickListener { onClick() }
         }
+        Motion.press(row)
         row.addView(iconView(icon, tint, 22f))
 
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -460,6 +386,56 @@ private class StageView(context: Context) : View(context) {
     var heroCut: Int = 0
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    private var drift = 0.5f
+    private var drawnDrift = -1f
+    private var driftAnim: ValueAnimator? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startDrift()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopDrift()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) startDrift() else stopDrift()
+    }
+
+    /** The same slow parallax the other screens' backdrop gives behind the page. */
+    private fun startDrift() {
+        if (driftAnim != null) return
+        if (!Motion.enabled(context)) {
+            drift = 0.5f
+            drawnDrift = -1f
+            invalidate()
+            return
+        }
+        driftAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 16_000L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                val phase = anim.animatedValue as Float
+                if (abs(phase - drawnDrift) >= 0.004f) {
+                    drift = phase
+                    drawnDrift = phase
+                    invalidate()
+                }
+            }
+            start()
+        }
+    }
+
+    private fun stopDrift() {
+        driftAnim?.cancel()
+        driftAnim = null
+    }
+
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -468,20 +444,24 @@ private class StageView(context: Context) : View(context) {
         val bg = Palette.bg
 
         // Below the hero the page is the same dark room as the other screens, with two
-        // quiet pools of colour: the amber of the accent and the mint of the library.
+        // quiet pools of colour drifting against each other: amber and mint.
         paint.shader = null
         paint.color = bg
         canvas.drawRect(0f, cut, w, h, paint)
 
+        val t = drift * 2f - 1f
+        val sway = t * w * 0.035f
+        val lift = t * (h - cut) * 0.05f
+
         paint.shader = RadialGradient(
-            w * 0.88f, cut + (h - cut) * 0.14f, w * 0.9f,
+            w * 0.88f - sway, cut + (h - cut) * 0.14f + lift, w * 0.9f,
             intArrayOf(Color.argb(40, 242, 178, 74), Color.argb(0, 242, 178, 74)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, cut, w, h, paint)
 
         paint.shader = RadialGradient(
-            w * 0.02f, h * 0.94f, w * 0.85f,
+            w * 0.02f + sway, h * 0.94f - lift, w * 0.85f,
             intArrayOf(Color.argb(32, 90, 210, 168), Color.argb(0, 90, 210, 168)),
             null, Shader.TileMode.CLAMP
         )

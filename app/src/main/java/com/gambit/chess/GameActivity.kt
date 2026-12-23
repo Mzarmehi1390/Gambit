@@ -13,8 +13,6 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
@@ -56,6 +54,7 @@ import com.gambit.chess.ui.CapturedRow
 import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
@@ -108,6 +107,10 @@ class GameActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var spacerTop: View
     private lateinit var spacerBottom: View
+    private lateinit var headerView: View
+    private lateinit var topPlateView: View
+    private lateinit var bottomPlateView: View
+    private lateinit var dockView: View
 
     private lateinit var boardHost: FrameLayout
     private lateinit var board2d: BoardView
@@ -171,6 +174,7 @@ class GameActivity : Activity() {
 
         setContentView(buildUi())
         root.post { fitBoard() }
+        Motion.enter(this, 0L, 45L, 12f, headerView, topPlateView, bottomPlateView, moveScroll, dockView)
         applyBoard()
 
         val resumeId = intent.getLongExtra(EXTRA_RESUME_ID, 0L)
@@ -231,8 +235,9 @@ class GameActivity : Activity() {
             setPadding(0, dpi(5f), 0, dpi(3f))
         }
 
+        headerView = buildHeader()
         column.addView(
-            buildHeader(),
+            headerView,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(38f)).also {
                 it.setMargins(dpi(12f), 0, dpi(12f), 0)
             }
@@ -243,8 +248,9 @@ class GameActivity : Activity() {
         spacerTop = View(this)
         column.addView(spacerTop, LinearLayout.LayoutParams(1, 0, 1f))
 
+        topPlateView = buildPlayerPlate(true)
         column.addView(
-            buildPlayerPlate(true),
+            topPlateView,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)).also {
                 it.setMargins(dpi(12f), 0, dpi(12f), dpi(4f))
             }
@@ -267,8 +273,9 @@ class GameActivity : Activity() {
             }
         )
 
+        bottomPlateView = buildPlayerPlate(false)
         column.addView(
-            buildPlayerPlate(false),
+            bottomPlateView,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)).also {
                 it.setMargins(dpi(12f), 0, dpi(12f), 0)
             }
@@ -283,8 +290,9 @@ class GameActivity : Activity() {
         spacerBottom = View(this)
         column.addView(spacerBottom, LinearLayout.LayoutParams(1, 0, 1f))
 
+        dockView = buildDock()
         column.addView(
-            buildDock(),
+            dockView,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)).also {
                 it.setMargins(dpi(12f), 0, dpi(12f), 0)
             }
@@ -488,45 +496,9 @@ class GameActivity : Activity() {
 
         val buttons = listOf(pauseButton, undoButton, hintButton, flipButton, resignButton)
         for (b in buttons) {
-            springPress(b)
             dock.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
         return dock
-    }
-
-    /** The springy answer the dock buttons give to a finger: a dip, then a bounce back. */
-    private fun springPress(view: View) {
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    if (v.isEnabled) {
-                        v.animate().cancel()
-                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(80L)
-                            .setInterpolator(DecelerateInterpolator()).start()
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    v.animate().cancel()
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(300L)
-                        .setInterpolator(OvershootInterpolator(3f)).start()
-                    if (event.actionMasked == MotionEvent.ACTION_UP && v.isEnabled && Haptics.enabled) {
-                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    }
-                }
-            }
-            false
-        }
-    }
-
-    /** A quick dip and bounce for the pause button when its state changes. */
-    private fun pulse(view: View) {
-        view.animate().cancel()
-        view.animate().scaleX(0.84f).scaleY(0.84f).setDuration(70L).setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                view.animate().scaleX(1f).scaleY(1f).setDuration(300L)
-                    .setInterpolator(OvershootInterpolator(2.5f)).start()
-            }
-            .start()
     }
 
     private fun buildOverlay(): FrameLayout {
@@ -607,6 +579,14 @@ class GameActivity : Activity() {
         overlay.animate().cancel()
         overlayCard.animate().cancel()
         overlayTitle.animate().cancel()
+        if (!Motion.enabled(this)) {
+            overlay.alpha = 1f
+            overlayCard.translationY = 0f
+            overlayTitle.scaleX = 1f
+            overlayTitle.scaleY = 1f
+            overlay.visibility = View.VISIBLE
+            return
+        }
         overlay.alpha = 0f
         overlayCard.translationY = dpi(520f).toFloat()
         overlay.visibility = View.VISIBLE
@@ -639,6 +619,7 @@ class GameActivity : Activity() {
         use3d = !use3d
         store.board3d = use3d
         applyBoard()
+        Motion.pulse(modeButton)
     }
 
     /**
@@ -784,7 +765,7 @@ class GameActivity : Activity() {
             clock?.resume(SystemClock.uptimeMillis())
         }
         refreshUi()
-        pulse(pauseButton)
+        Motion.pulse(pauseButton)
     }
 
     /** Keeps the pause button in step: Pause while the game runs, Resume while it is paused. */

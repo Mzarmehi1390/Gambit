@@ -27,6 +27,7 @@ import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.EvalBarView
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
@@ -66,6 +67,8 @@ class ReviewActivity : Activity() {
     private lateinit var progressBox: LinearLayout
     private lateinit var progressText: TextView
     private lateinit var contentBox: LinearLayout
+    private lateinit var infoBox: View
+    private lateinit var navRow: View
 
     private var moves: IntArray = intArrayOf()
     private var review: GameReview? = null
@@ -92,7 +95,8 @@ class ReviewActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
         }
-        column.addView(topBar("Review", action = modeButton) { finish() })
+        val top = topBar("Review", action = modeButton) { finish() }
+        column.addView(top)
 
         progressBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -152,6 +156,7 @@ class ReviewActivity : Activity() {
         contentBox.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
             it.topMargin = dpi(8f)
         })
+        infoBox = info
 
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -169,6 +174,7 @@ class ReviewActivity : Activity() {
         nav.addView(plyText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         nav.addView(next, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
         contentBox.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        navRow = nav
 
         chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -182,6 +188,7 @@ class ReviewActivity : Activity() {
         contentBox.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(62f)))
 
         setContentView(screenRoot(column))
+        Motion.enter(this, 30L, 60L, 14f, top, progressBox)
         applyBoard()
         startReview()
     }
@@ -192,6 +199,7 @@ class ReviewActivity : Activity() {
         use3d = !use3d
         store.board3d = use3d
         applyBoard()
+        Motion.pulse(modeButton)
     }
 
     /**
@@ -293,6 +301,7 @@ class ReviewActivity : Activity() {
 
         progressBox.visibility = View.GONE
         contentBox.visibility = View.VISIBLE
+        Motion.enter(this, 0L, 50L, 14f, evalBar, accuracyText, infoBox, navRow, chipScroll)
 
         accuracyText.text = "WHITE ${result.accuracy(true)}%   ·   BLACK ${result.accuracy(false)}%"
         chips.removeAllViews()
@@ -325,6 +334,7 @@ class ReviewActivity : Activity() {
             isClickable = true
             setOnClickListener { showPly(m.ply) }
         }
+        Motion.press(c)
         c.addView(label(if (m.isWhiteMove) "${m.moveNumber}." else "…", 8.5f, Palette.textDim, "sans-serif-medium", 0.04f))
         c.addView(title(m.san, 13f, Palette.text, 0.01f))
         c.addView(
@@ -338,6 +348,7 @@ class ReviewActivity : Activity() {
         val r = review ?: return
         if (r.moves.isEmpty()) return
         val target = index.coerceIn(0, r.moves.size - 1)
+        val changed = target != ply
         ply = target
         val m = r.moves[target]
         val state = states.getOrNull(target + 1) ?: states.lastOrNull() ?: return
@@ -368,6 +379,7 @@ class ReviewActivity : Activity() {
                 1f
             )
         }
+        if (changed) chipViews.getOrNull(target)?.let { Motion.pulse(it) }
         chipScroll.post {
             val view = chipViews.getOrNull(target) ?: return@post
             chipScroll.smoothScrollTo((view.left - chipScroll.width / 2 + view.width / 2).coerceAtLeast(0), 0)

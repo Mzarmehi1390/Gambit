@@ -27,6 +27,7 @@ import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Material
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
@@ -85,7 +86,8 @@ class PuzzlesActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
-        column.addView(topBar("Puzzles", action = modeButton) { finish() })
+        val top = topBar("Puzzles", action = modeButton) { finish() }
+        column.addView(top)
 
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -147,6 +149,7 @@ class PuzzlesActivity : Activity() {
         column.addView(buttons)
 
         setContentView(screenRoot(column))
+        Motion.enter(this, 30L, 55L, 14f, top, head, messageText, solutionText, buttons)
         applyBoard()
         load(Puzzles.dailyIndex(localEpochDay()), true)
     }
@@ -157,6 +160,7 @@ class PuzzlesActivity : Activity() {
         use3d = !use3d
         store.board3d = use3d
         applyBoard()
+        Motion.pulse(modeButton)
     }
 
     /**

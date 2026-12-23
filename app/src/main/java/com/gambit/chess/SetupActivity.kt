@@ -16,6 +16,7 @@ import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.ChipRow
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
@@ -67,7 +68,8 @@ class SetupActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(18f), dpi(14f), dpi(18f), dpi(18f))
         }
-        column.addView(topBar("New game") { finish() })
+        val top = topBar("New game") { finish() }
+        column.addView(top)
 
         val (scroll, content) = scrollColumn(18f)
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -151,6 +153,7 @@ class SetupActivity : Activity() {
             isClickable = true
             setOnClickListener { startActivity(Intent(this@SetupActivity, SettingsActivity::class.java)) }
         }
+        Motion.press(boardRow)
         val themeLabel = label(theme.name, 12.5f, Palette.text, "sans-serif-medium", 0.02f)
         themeName = themeLabel
         boardRow.addView(themeLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -167,7 +170,13 @@ class SetupActivity : Activity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(54f)).also { it.topMargin = dpi(12f) }
         )
 
+        val blocks = ArrayList<View>()
+        blocks.add(top)
+        for (i in 0 until content.childCount) blocks.add(content.getChildAt(i))
+        blocks.add(start)
+
         setContentView(screenRoot(column))
+        Motion.enter(this, 20L, 38L, 14f, *blocks.toTypedArray())
     }
 
     override fun onResume() {

@@ -24,6 +24,7 @@ import com.gambit.chess.ui.BoardView
 import com.gambit.chess.ui.ChipRow
 import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.Material
+import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.PieceStyles
@@ -71,7 +72,8 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
         }
-        column.addView(topBar("Settings") { finish() })
+        val top = topBar("Settings") { finish() }
+        column.addView(top)
         previewHost = FrameLayout(this)
         column.addView(previewHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
         showPreview()
@@ -213,7 +215,12 @@ class SettingsActivity : Activity() {
             }
         )
 
+        val blocks = ArrayList<View>()
+        blocks.add(top)
+        for (i in 0 until content.childCount) blocks.add(content.getChildAt(i))
+
         setContentView(screenRoot(column))
+        Motion.enter(this, 0L, 28L, 14f, *blocks.toTypedArray())
         paintSelection()
     }
 
@@ -327,8 +334,10 @@ class SettingsActivity : Activity() {
                 store.boardTheme = theme.index
                 applyStyle()
                 paintSelection()
+                Motion.pulse(this)
             }
         }
+        Motion.press(row)
 
         val swatch = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -356,8 +365,10 @@ class SettingsActivity : Activity() {
                 store.pieceStyle = style
                 applyStyle()
                 paintSelection()
+                Motion.pulse(this)
             }
         }
+        Motion.press(row)
 
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(title(PieceStyles.names[style], 13.5f, Palette.text, 0.01f))
