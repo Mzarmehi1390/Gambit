@@ -15,6 +15,7 @@ import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
+import com.gambit.chess.data.PgnShare
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
@@ -221,12 +222,35 @@ class LibraryActivity : Activity() {
             buttons.addView(resume, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
         }
 
+        val share = pill("Share", false)
+        share.contentDescription = "Share the PGN of ${g.title}"
+        share.setOnClickListener { shareGame(g) }
+        buttons.addView(share, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
+
         val delete = pill("Delete", false)
         delete.setOnClickListener { confirmDelete(g) }
         buttons.addView(delete, LinearLayout.LayoutParams(0, dpi(40f), 0.8f).also { it.rightMargin = dpi(6f) })
         c.addView(buttons)
 
         return c
+    }
+
+    /**
+     * Hands the PGN of the game to the system share sheet as text. A game with no moves
+     * has nothing to share, so it says so instead of opening the sheet; the saved game
+     * is only read.
+     */
+    private fun shareGame(g: ArchivedGame) {
+        val pgn = PgnShare.text(g)
+        if (pgn == null) {
+            message("Share PGN", "This game has no moves yet, so there is no PGN to share.")
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, pgn)
+        }
+        startActivity(Intent.createChooser(send, "Share PGN"))
     }
 
     private fun dateText(time: Long): String =

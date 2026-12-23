@@ -17,7 +17,7 @@ Plus a daily puzzle, an opening trainer, a game review, a local library and boar
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
 | **Openings** | Four book lines, the app plays the other side, out-of-theory detection |
-| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard |
+| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN |
 | **Themes** | Three board palettes, two piece renderings, live preview |
 
 ## What's inside
@@ -82,6 +82,11 @@ the Review screen. Tag pairs (White, Black, Result) are read when present, move 
 comments in braces and variations in parentheses are skipped, and a move that is illegal or
 unreadable stops the import and names the move it failed on instead of guessing. The
 import adds nothing to the library.
+
+**PGN share** — every card in the Library has a Share button: the PGN of that game,
+with its White, Black and Result tags, goes to the system share sheet as text. A game
+with no moves has nothing to share and says so instead of opening the sheet, and sharing
+only reads the saved game — it never changes it.
 
 **Sound** — a short tone when a piece moves, a lower one when it captures, a bright one
 for check and a two-note phrase when the game ends. The tones are generated on the device
@@ -166,7 +171,7 @@ app/src/main/java/com/gambit/chess/
   data/GameStore.kt        preferences, library, stats, progress
   data/Puzzles.kt          bundled puzzles, rules, streak, solved-day log and archive
   data/Openings.kt         bundled lines, SAN lookup, trainer
-  data/Pgn.kt              PGN reading: tags, move tokens, replay from the start
+  data/Pgn.kt              PGN reading and sharing: tags, move tokens, replay from the start
   data/Endgames.kt         bundled endgame drills, the finish rule, best results
   data/Achievements.kt     the six achievements, their rules and the day they were earned
   audio/Tone.kt            the note and phrase shapes, as 16 bit samples

@@ -1,6 +1,7 @@
 package com.gambit.chess.data
 
 import com.gambit.chess.game.GameState
+import com.gambit.chess.game.san
 
 /** The first game a PGN text holds: its names, its result and its moves in SAN. */
 class PgnGame(
@@ -144,5 +145,84 @@ object Pgn {
         }
         if (!onlyCastlingChars || !token.contains('-')) return token
         return token.replace('0', 'O')
+    }
+}
+
+/**
+ * Writes a saved game out as PGN for the share sheet. The kept PGN goes out as it is
+ * when it already carries the White, Black and Result tags; when it does not, a PGN with
+ * those tags is written from the moves. The saved game is only read, never changed.
+ */
+object PgnShare {
+
+    /** The PGN text to share for [game], or null when the game has no moves to show. */
+    fun text(game: ArchivedGame): String? {
+        if (game.moves.isEmpty()) return null
+
+        val stored = game.pgn.trim()
+        val parsed = if (stored.isNotEmpty()) (Pgn.read(stored) as? PgnRead.Ok)?.game else null
+        if (parsed != null && hasTags(stored)) return stored
+
+        val white = parsed?.white?.takeIf { it.isNotEmpty() } ?: "White"
+        val black = parsed?.black?.takeIf { it.isNotEmpty() } ?: "Black"
+        val result = parsed?.result?.takeIf { it.isNotEmpty() } ?: game.result.ifEmpty { "*" }
+        val moves = parsed?.moves?.takeIf { it.isNotEmpty() } ?: sanMoves(game.moves)
+        if (moves.isEmpty()) return null
+
+        val sb = StringBuilder()
+        sb.append("[Event \"Casual game\"]\n")
+        sb.append("[Site \"Gambit\"]\n")
+        sb.append("[White \"").append(white).append("\"]\n")
+        sb.append("[Black \"").append(black).append("\"]\n")
+        sb.append("[Result \"").append(result).append("\"]\n")
+        sb.append('\n')
+        var i = 0
+        var number = 1
+        while (i < moves.size) {
+            sb.append(number).append(". ").append(moves[i])
+            i++
+            if (i < moves.size) {
+                sb.append(' ').append(moves[i])
+                i++
+            }
+            sb.append(' ')
+            number++
+        }
+        sb.append(result)
+        return sb.toString()
+    }
+
+    private fun hasTags(text: String): Boolean {
+        var white = false
+        var black = false
+        var result = false
+        for (line in text.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.length <= 2 || !trimmed.startsWith("[") || !trimmed.endsWith("]")) continue
+            val key = trimmed.substringAfter('[').substringBefore(' ').trim().lowercase()
+            when (key) {
+                "white" -> white = true
+                "black" -> black = true
+                "result" -> result = true
+            }
+        }
+        return white && black && result
+    }
+
+    private fun sanMoves(moves: IntArray): List<String> {
+        val state = GameState()
+        val out = ArrayList<String>(moves.size)
+        for (m in moves) {
+            if (!state.isLegal(m)) break
+            val notation = try {
+                san(state, m)
+            } catch (t: Throwable) {
+                ""
+            }
+            if (notation.isEmpty()) break
+            out.add(notation)
+            state.makeMove(m)
+        }
+        return out
     }
 }
