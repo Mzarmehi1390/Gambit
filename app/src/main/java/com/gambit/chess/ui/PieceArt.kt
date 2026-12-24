@@ -15,6 +15,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.gambit.chess.R
+import com.gambit.chess.game.BLACK
 import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.colorOf
@@ -28,6 +29,9 @@ import com.gambit.chess.game.typeOf
  * shade, and wrapped in a crisp outline so it reads on every square. Afterwards the bitmap
  * is only scaled, so a board redraw never re-rasterises vector paths. A soft elliptical
  * drop shadow is drawn underneath when asked for, on the board and while a piece is dragged.
+ *
+ * All twelve pieces are built on one background thread as soon as the app starts, so the
+ * first move only ever scales finished bitmaps instead of rasterising vectors on the frame.
  */
 object PieceArt {
 
@@ -35,6 +39,11 @@ object PieceArt {
     private const val INSET = 3
 
     private var resources: Resources? = null
+    private val lock = Any()
+    private val buildLock = Any()
+    private var generation = 0
+    private var preparing = false
+    private var pendingAgain = false
 
     private val whiteIds = intArrayOf(
         0,
@@ -58,7 +67,6 @@ object PieceArt {
 
     private val bitmaps = HashMap<Int, Bitmap>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst = RectF()
     private val shadowDst = RectF()
@@ -69,7 +77,7 @@ object PieceArt {
         set(value) {
             if (field == value) return
             field = value
-            bitmaps.clear()
+            dropAndPrepare()
         }
 
     /** The finish the pieces are made of; it tints the drawing of both sides. */
@@ -77,11 +85,85 @@ object PieceArt {
         set(value) {
             if (field == value) return
             field = value
-            bitmaps.clear()
+            dropAndPrepare()
         }
 
     fun attach(context: Context) {
-        if (resources == null) resources = context.applicationContext.resources
+        val res = context.applicationContext.resources
+        synchronized(lock) {
+            if (resources == null) resources = res
+        }
+        schedulePrepare()
+    }
+
+    private fun dropAndPrepare() {
+        synchronized(lock) {
+            generation++
+            bitmaps.clear()
+        }
+        schedulePrepare()
+    }
+
+    /**
+     * Builds every piece off the main thread. A new style or material bumps the generation
+     * while a pass is running and the loop simply starts the next pass with the new look.
+     */
+    private fun schedulePrepare() {
+        synchronized(lock) {
+            if (resources == null) return
+            if (preparing) {
+                pendingAgain = true
+                return
+            }
+            preparing = true
+            pendingAgain = false
+        }
+        Thread({ prepareLoop() }, "gambit-pieces").apply { isDaemon = true }.start()
+    }
+
+    private fun prepareLoop() {
+        try {
+            while (true) {
+                var res: Resources? = null
+                var gen = 0
+                var styleSnap = 0
+                var matSnap = Material.IVORY
+                synchronized(lock) {
+                    res = resources
+                    gen = generation
+                    styleSnap = style
+                    matSnap = material
+                    pendingAgain = false
+                }
+                val r = res
+                if (r != null) {
+                    for (type in 1..6) {
+                        buildInto(type, r, gen, styleSnap, matSnap)
+                        buildInto(BLACK or type, r, gen, styleSnap, matSnap)
+                    }
+                }
+                synchronized(lock) {
+                    if (generation == gen && !pendingAgain) {
+                        preparing = false
+                        return
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            synchronized(lock) { preparing = false }
+        }
+    }
+
+    private fun buildInto(piece: Int, res: Resources, gen: Int, styleSnap: Int, matSnap: Material) {
+        synchronized(lock) { if (bitmaps.containsKey(piece)) return }
+        val bmp = buildBitmap(piece, res, styleSnap, matSnap) ?: return
+        synchronized(lock) {
+            if (generation == gen && !bitmaps.containsKey(piece)) {
+                bitmaps[piece] = bmp
+            } else {
+                bmp.recycle()
+            }
+        }
     }
 
     fun draw(
@@ -142,18 +224,18 @@ object PieceArt {
      * tints each side towards its own colour. Composed into one matrix, applied once when
      * the piece is rasterised.
      */
-    private fun filterFor(piece: Int): ColorFilter {
-        val soft = style == PieceStyles.SOFT
+    private fun filterFor(piece: Int, styleSnap: Int, matSnap: Material): ColorFilter {
+        val soft = styleSnap == PieceStyles.SOFT
         val light = colorOf(piece) == WHITE
 
         val gain: FloatArray
         val bias: FloatArray
         if (light) {
-            gain = material.lightChannels()
+            gain = matSnap.lightChannels()
             bias = floatArrayOf(0f, 0f, 0f)
         } else {
             gain = floatArrayOf(0.72f, 0.72f, 0.72f)
-            val dark = material.darkChannels()
+            val dark = matSnap.darkChannels()
             bias = floatArrayOf(dark[0] * 0.8f, dark[1] * 0.8f, dark[2] * 0.8f)
         }
 
@@ -170,8 +252,40 @@ object PieceArt {
     }
 
     private fun bitmapFor(piece: Int): Bitmap? {
-        bitmaps[piece]?.let { return it }
-        val res = resources ?: return null
+        while (true) {
+            var res: Resources? = null
+            var gen = 0
+            var styleSnap = 0
+            var matSnap = Material.IVORY
+            synchronized(lock) {
+                bitmaps[piece]?.let { return it }
+                val r = resources ?: return null
+                res = r
+                gen = generation
+                styleSnap = style
+                matSnap = material
+            }
+            val r = res ?: return null
+            val bmp = buildBitmap(piece, r, styleSnap, matSnap) ?: return null
+            synchronized(lock) {
+                val existing = bitmaps[piece]
+                if (existing != null) {
+                    bmp.recycle()
+                    return existing
+                }
+                if (generation == gen) {
+                    bitmaps[piece] = bmp
+                    return bmp
+                }
+            }
+            bmp.recycle()
+        }
+    }
+
+    private fun buildBitmap(piece: Int, res: Resources, styleSnap: Int, matSnap: Material): Bitmap? =
+        synchronized(buildLock) { buildBitmapLocked(piece, res, styleSnap, matSnap) }
+
+    private fun buildBitmapLocked(piece: Int, res: Resources, styleSnap: Int, matSnap: Material): Bitmap? {
         val type = typeOf(piece)
         if (type < 1 || type > 6) return null
         val id = if (colorOf(piece) == WHITE) whiteIds[type] else blackIds[type]
@@ -187,19 +301,18 @@ object PieceArt {
         drawable.draw(canvas)
 
         val light = colorOf(piece) == WHITE
+        val shade = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         // The material and the soft style tint the piece.
         val tinted = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
-        shadePaint.colorFilter = filterFor(piece)
-        shadePaint.xfermode = null
-        shadePaint.shader = null
-        Canvas(tinted).drawBitmap(raw, 0f, 0f, shadePaint)
-        shadePaint.colorFilter = null
+        shade.colorFilter = filterFor(piece, styleSnap, matSnap)
+        Canvas(tinted).drawBitmap(raw, 0f, 0f, shade)
+        shade.colorFilter = null
 
         // Soft gradient shading: warm light from the upper left, shade down to the right.
-        val shade = Canvas(tinted)
-        shadePaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
-        shadePaint.shader = LinearGradient(
+        val sh = Canvas(tinted)
+        shade.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+        shade.shader = LinearGradient(
             0f, 0f, CANON.toFloat(), CANON.toFloat(),
             intArrayOf(
                 Color.argb(if (light) 56 else 82, 255, 250, 238),
@@ -209,15 +322,15 @@ object PieceArt {
             floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
         )
-        shade.drawRect(0f, 0f, CANON.toFloat(), CANON.toFloat(), shadePaint)
-        shadePaint.shader = RadialGradient(
+        sh.drawRect(0f, 0f, CANON.toFloat(), CANON.toFloat(), shade)
+        shade.shader = RadialGradient(
             CANON * 0.32f, CANON * 0.26f, CANON * 0.46f,
             intArrayOf(Color.argb(if (light) 46 else 68, 255, 255, 255), Color.argb(0, 255, 255, 255)),
             null, Shader.TileMode.CLAMP
         )
-        shade.drawRect(0f, 0f, CANON.toFloat(), CANON.toFloat(), shadePaint)
-        shadePaint.shader = null
-        shadePaint.xfermode = null
+        sh.drawRect(0f, 0f, CANON.toFloat(), CANON.toFloat(), shade)
+        shade.shader = null
+        shade.xfermode = null
 
         // A crisp outline around the silhouette: light pieces get a dark ink line, dark
         // pieces a soft ivory one, so every piece stands out from every square.
@@ -250,7 +363,6 @@ object PieceArt {
         outline.recycle()
         tinted.recycle()
 
-        bitmaps[piece] = finalBitmap
         return finalBitmap
     }
 }

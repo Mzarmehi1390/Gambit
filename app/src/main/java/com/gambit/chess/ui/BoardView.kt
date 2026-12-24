@@ -8,6 +8,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -20,6 +21,7 @@ import com.gambit.chess.game.GameState
 import com.gambit.chess.game.Mv
 import com.gambit.chess.game.colorOf
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -37,6 +39,7 @@ class BoardView @JvmOverloads constructor(
     override var flipped = false
         set(value) {
             field = value
+            cacheSpan = -1f
             invalidate()
         }
 
@@ -118,13 +121,35 @@ class BoardView @JvmOverloads constructor(
     private val rect = RectF()
     private val tileRect = RectF()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val clipRect = Rect()
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    // Squares and finishes never change while the board keeps its size, so they are
-    // rendered once into a bitmap instead of being painted again on every frame.
+    // The frame, the squares and every finish never change while the board keeps its
+    // size, so they are rendered once into one bitmap instead of being painted again on
+    // every frame. Only highlights, coordinates and pieces are drawn live.
     private var boardCache: Bitmap? = null
     private var cacheSpan = 0f
+    private var cacheLeft = 0f
+    private var cacheTop = 0f
+    private var cacheW = 0
+    private var cacheH = 0
 
-    private val checkGlow = Paint(Paint.ANTI_ALIAS_FLAG)
+    // The radial shaders of the live highlights are built once per board size, so a drag
+    // or a move animation draws without allocating anything.
+    private var shaderCell = -1f
+    private var lastGlowShader: RadialGradient? = null
+    private var selectGlowShader: RadialGradient? = null
+    private var checkGlowShader: RadialGradient? = null
+    private var moveHaloShader: RadialGradient? = null
+    private var captureHaloShader: RadialGradient? = null
+
+    // The screen-space rectangle a move animation needs repainted each frame.
+    private var animDirtyL = 0
+    private var animDirtyT = 0
+    private var animDirtyR = 0
+    private var animDirtyB = 0
+    private var animDirtySet = false
+
     private var windowVisible = true
 
     override fun onWindowVisibilityChanged(visibility: Int) {
@@ -174,7 +199,26 @@ class BoardView @JvmOverloads constructor(
         animTo = to
         animStart = SystemClock.uptimeMillis()
         animating = true
+        computeAnimDirty(from, to)
         invalidate()
+    }
+
+    /** The one rectangle the flight touches, so later frames repaint only those pixels. */
+    private fun computeAnimDirty(from: Int, to: Int) {
+        if (cell <= 0f) {
+            animDirtySet = false
+            return
+        }
+        val pad = cell * 0.95f
+        val fx = centerX(from)
+        val fy = centerY(from)
+        val tx = centerX(to)
+        val ty = centerY(to)
+        animDirtyL = (min(fx, tx) - pad).toInt() - 1
+        animDirtyT = (min(fy, ty) - pad).toInt() - 1
+        animDirtyR = (max(fx, tx) + pad).toInt() + 1
+        animDirtyB = (max(fy, ty) + pad).toInt() + 1
+        animDirtySet = true
     }
 
     override fun cancelAnimation() {
@@ -226,11 +270,13 @@ class BoardView @JvmOverloads constructor(
 
         val corner = cell * 0.07f
         val lip = min(context.dp(3f), min(ox, oy).coerceAtLeast(0f))
-        drawFrame(canvas, corner, lip)
 
         rect.set(ox, oy, ox + span, oy + span)
         boardPath.reset()
         boardPath.addRoundRect(rect, corner, corner, Path.Direction.CW)
+
+        shadersForCell()
+        ensureSceneCache(corner, lip)
 
         val now = SystemClock.uptimeMillis()
         val moving = Motion.enabled(context)
@@ -238,24 +284,12 @@ class BoardView @JvmOverloads constructor(
 
         canvas.save()
         canvas.clipPath(boardPath)
-        drawBoardSurface(canvas)
         drawHighlights(canvas, st, pulse)
         if (showCoordinates) drawCoordinates(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
         drawMoveMarkers(canvas, st, pulse)
         canvas.restore()
-
-        // The crisp seam where the squares sit inside the frame.
-        rect.set(ox, oy, ox + span, oy + span)
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = context.dp(1f)
-        stroke.color = Color.argb(84, 0, 0, 0)
-        canvas.drawRoundRect(rect, corner, corner, stroke)
-        rect.inset(context.dp(1f), context.dp(1f))
-        stroke.strokeWidth = context.dp(0.8f)
-        stroke.color = Color.argb(34, 255, 255, 255)
-        canvas.drawRoundRect(rect, corner - context.dp(0.5f), corner - context.dp(0.5f), stroke)
 
         if (promoOptions.isNotEmpty()) drawPromotion(canvas, st)
 
@@ -277,7 +311,11 @@ class BoardView @JvmOverloads constructor(
                     cell * 0.94f * pop
                 )
             }
-            if (t >= 1f) animating = false else postInvalidateOnAnimation()
+            if (t >= 1f) {
+                animating = false
+            } else {
+                invalidateAnimFrame()
+            }
         }
 
         if (dragging && dragSq >= 0) {
@@ -296,11 +334,24 @@ class BoardView @JvmOverloads constructor(
             }
         }
 
-        if (moving && windowVisible && isAttachedToWindow &&
+        if (moving && windowVisible && isAttachedToWindow && !dragging && !animating &&
             (selected >= 0 || lastFrom >= 0 || st.inCheck(st.side))
         ) {
             postInvalidateDelayed(HIGHLIGHT_FRAME_MS)
         }
+    }
+
+    /** The one rectangle the move animation needs repainted on the next frame. */
+    private fun invalidateAnimFrame() {
+        if (!animDirtySet) {
+            postInvalidateOnAnimation()
+            return
+        }
+        val l = animDirtyL.coerceAtLeast(0)
+        val t = animDirtyT.coerceAtLeast(0)
+        val r = animDirtyR.coerceAtMost(width)
+        val b = animDirtyB.coerceAtMost(height)
+        if (l < r && t < b) postInvalidateOnAnimation(l, t, r, b) else postInvalidateOnAnimation()
     }
 
     /** The bevelled frame the board sits in: a soft shadow, a lit lip and a dark seam. */
@@ -362,22 +413,86 @@ class BoardView @JvmOverloads constructor(
         return Color.rgb(r, g, bl)
     }
 
-    private fun drawBoardSurface(canvas: Canvas) {
-        val px = span.toInt().coerceAtLeast(1)
+    /** The radial shaders of the live highlights, built once for the current board size. */
+    private fun shadersForCell() {
+        if (shaderCell == cell) return
+        shaderCell = cell
+        lastGlowShader = RadialGradient(
+            0f, 0f, cell * 0.82f,
+            intArrayOf(Color.argb(255, 242, 178, 74), Color.argb(128, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            floatArrayOf(0f, 0.58f, 1f), Shader.TileMode.CLAMP
+        )
+        selectGlowShader = RadialGradient(
+            0f, 0f, cell * 0.80f,
+            intArrayOf(Color.argb(255, 255, 208, 120), Color.argb(72, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        checkGlowShader = RadialGradient(
+            0f, 0f, cell * 0.78f,
+            intArrayOf(Color.argb(255, 238, 88, 60), Color.argb(0, 238, 88, 60)),
+            null, Shader.TileMode.CLAMP
+        )
+        moveHaloShader = RadialGradient(
+            0f, 0f, cell * 0.38f,
+            intArrayOf(Color.argb(255, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
+        )
+        captureHaloShader = RadialGradient(
+            0f, 0f, cell * 0.52f,
+            intArrayOf(Color.argb(255, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
+        )
+    }
+
+    /**
+     * The frame, the squares, their finish, the inner shadow and the seam never change
+     * while the board keeps its size, so they are painted once into one bitmap. A frame
+     * of the board is then a single blit plus the live highlights and pieces.
+     */
+    private fun ensureSceneCache(corner: Float, lip: Float) {
+        val drop = lip * 0.7f + context.dp(1.4f)
+        val left = ox - lip
+        val top = oy - lip
+        val right = ox + span + lip
+        val bottom = oy + span + lip + drop
+        val w = (right - left).toInt() + 2
+        val h = (bottom - top).toInt() + 2
         var cache = boardCache
-        if (cache == null || cacheSpan != span || cache.width != px) {
-            cache = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        if (cache == null || cacheSpan != span || cache.width != w || cache.height != h) {
+            cache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(cache)
-            c.translate(-ox, -oy)
+            c.translate(-left, -top)
+            drawFrame(c, corner, lip)
+            c.save()
+            c.clipPath(boardPath)
             drawSquares(c)
             drawFinish(c)
             drawTileBevel(c)
             drawSheen(c)
             drawInnerShadow(c)
+            c.restore()
+
+            // The crisp seam where the squares sit inside the frame.
+            rect.set(ox, oy, ox + span, oy + span)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = context.dp(1f)
+            stroke.color = Color.argb(84, 0, 0, 0)
+            c.drawRoundRect(rect, corner, corner, stroke)
+            rect.inset(context.dp(1f), context.dp(1f))
+            val seam = context.dp(1f)
+            stroke.strokeWidth = context.dp(0.8f)
+            stroke.color = Color.argb(34, 255, 255, 255)
+            c.drawRoundRect(rect, max(0f, corner - seam * 0.5f), max(0f, corner - seam * 0.5f), stroke)
+            stroke.shader = null
+
             boardCache = cache
             cacheSpan = span
+            cacheLeft = left
+            cacheTop = top
+            cacheW = w
+            cacheH = h
         }
-        canvas.drawBitmap(cache, ox, oy, bitmapPaint)
+        canvas.drawBitmap(cache, cacheLeft, cacheTop, bitmapPaint)
     }
 
     /**
@@ -647,14 +762,18 @@ class BoardView @JvmOverloads constructor(
             val ks = st.kingSquare(st.side)
             val cx = centerX(ks)
             val cy = centerY(ks)
-            val radius = cell * (0.72f + 0.05f * pulse)
-            checkGlow.shader = RadialGradient(
-                cx, cy, radius,
-                intArrayOf(Color.argb((150 + 60 * pulse).toInt(), 238, 88, 60), Color.argb(0, 238, 88, 60)),
-                null, Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, radius, checkGlow)
-            checkGlow.shader = null
+            val shader = checkGlowShader
+            if (shader != null) {
+                val k = (0.72f + 0.05f * pulse) / 0.78f
+                canvas.save()
+                canvas.translate(cx, cy)
+                canvas.scale(k, k)
+                glowPaint.shader = shader
+                glowPaint.alpha = (150f + 60f * pulse).toInt().coerceIn(0, 255)
+                canvas.drawCircle(0f, 0f, cell * 0.78f, glowPaint)
+                canvas.restore()
+                glowPaint.shader = null
+            }
         }
 
         if (selected >= 0) drawSelected(canvas, selected, pulse)
@@ -681,19 +800,21 @@ class BoardView @JvmOverloads constructor(
         val cx = l + cell / 2f
         val cy = t + cell / 2f
         val a = alpha.toInt().coerceIn(0, 255)
-        tileRect.set(l + cell * 0.02f, t + cell * 0.02f, l + cell * 0.98f, t + cell * 0.98f)
-        paint.shader = RadialGradient(
-            cx, cy, cell * 0.82f,
-            intArrayOf(Color.argb(a, 242, 178, 74), Color.argb(a / 2, 242, 178, 74), Color.argb(0, 242, 178, 74)),
-            floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, paint)
-        paint.shader = null
+        val shader = lastGlowShader
+        if (shader != null) {
+            canvas.save()
+            canvas.translate(cx, cy)
+            glowPaint.shader = shader
+            glowPaint.alpha = a
+            tileRect.set(-cell * 0.48f, -cell * 0.48f, cell * 0.48f, cell * 0.48f)
+            canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, glowPaint)
+            canvas.restore()
+            glowPaint.shader = null
+        }
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = context.dp(1.2f).coerceAtLeast(1f)
         stroke.color = Color.argb((104 + 56 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
-        tileRect.inset(cell * 0.045f, cell * 0.045f)
+        tileRect.set(l + cell * 0.065f, t + cell * 0.065f, l + cell * 0.935f, t + cell * 0.935f)
         canvas.drawRoundRect(tileRect, cell * 0.13f, cell * 0.13f, stroke)
     }
 
@@ -703,19 +824,18 @@ class BoardView @JvmOverloads constructor(
         val t = squareTop(sq)
         val cx = l + cell / 2f
         val cy = t + cell / 2f
+        val shader = selectGlowShader
+        if (shader != null) {
+            canvas.save()
+            canvas.translate(cx, cy)
+            glowPaint.shader = shader
+            glowPaint.alpha = (84f + 30f * pulse).toInt().coerceIn(0, 255)
+            tileRect.set(-cell * 0.47f, -cell * 0.47f, cell * 0.47f, cell * 0.47f)
+            canvas.drawRoundRect(tileRect, cell * 0.17f, cell * 0.17f, glowPaint)
+            canvas.restore()
+            glowPaint.shader = null
+        }
         tileRect.set(l + cell * 0.03f, t + cell * 0.03f, l + cell * 0.97f, t + cell * 0.97f)
-        paint.shader = RadialGradient(
-            cx, cy, cell * 0.80f,
-            intArrayOf(
-                Color.argb((84 + 30 * pulse).toInt(), 255, 208, 120),
-                Color.argb(28, 242, 178, 74),
-                Color.argb(0, 242, 178, 74)
-            ),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(tileRect, cell * 0.17f, cell * 0.17f, paint)
-        paint.shader = null
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = cell * 0.085f
         stroke.color = Color.argb((60 + 46 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
@@ -730,45 +850,58 @@ class BoardView @JvmOverloads constructor(
     private fun drawMoveTarget(canvas: Canvas, sq: Int, pulse: Float) {
         val cx = centerX(sq)
         val cy = centerY(sq)
-        val halo = cell * (0.34f + 0.04f * pulse)
-        paint.shader = RadialGradient(
-            cx, cy, halo,
-            intArrayOf(Color.argb((96 + 40 * pulse).toInt().coerceIn(0, 255), 242, 178, 74), Color.argb(0, 242, 178, 74)),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, halo, paint)
-        paint.shader = null
+        val shader = moveHaloShader
+        canvas.save()
+        canvas.translate(cx, cy)
+        if (shader != null) {
+            val k = (0.34f + 0.04f * pulse) / 0.38f
+            canvas.save()
+            canvas.scale(k, k)
+            glowPaint.shader = shader
+            glowPaint.alpha = (96f + 40f * pulse).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, cell * 0.38f, glowPaint)
+            canvas.restore()
+            glowPaint.shader = null
+        }
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = cell * 0.045f
         stroke.color = Color.argb((150 + 70 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
-        canvas.drawCircle(cx, cy, cell * (0.155f + 0.012f * pulse), stroke)
+        canvas.drawCircle(0f, 0f, cell * (0.155f + 0.012f * pulse), stroke)
+        paint.shader = null
         paint.color = Color.argb(242, 242, 178, 74)
-        canvas.drawCircle(cx, cy, cell * (0.115f + 0.012f * pulse), paint)
+        canvas.drawCircle(0f, 0f, cell * (0.115f + 0.012f * pulse), paint)
         paint.color = Color.argb(115, 255, 245, 220)
-        canvas.drawCircle(cx - cell * 0.03f, cy - cell * 0.03f, cell * 0.035f, paint)
+        canvas.drawCircle(-cell * 0.03f, -cell * 0.03f, cell * 0.035f, paint)
+        canvas.restore()
     }
 
     /** A capture target: a larger pulsing ring and halo around the piece to take. */
     private fun drawCaptureTarget(canvas: Canvas, sq: Int, pulse: Float) {
         val cx = centerX(sq)
         val cy = centerY(sq)
-        val halo = cell * (0.48f + 0.03f * pulse)
-        paint.shader = RadialGradient(
-            cx, cy, halo,
-            intArrayOf(Color.argb((84 + 36 * pulse).toInt().coerceIn(0, 255), 242, 178, 74), Color.argb(0, 242, 178, 74)),
-            null, Shader.TileMode.CLAMP
-        )
-        canvas.drawCircle(cx, cy, halo, paint)
-        paint.shader = null
+        val shader = captureHaloShader
+        canvas.save()
+        canvas.translate(cx, cy)
+        if (shader != null) {
+            val k = (0.48f + 0.03f * pulse) / 0.52f
+            canvas.save()
+            canvas.scale(k, k)
+            glowPaint.shader = shader
+            glowPaint.alpha = (84f + 36f * pulse).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, cell * 0.52f, glowPaint)
+            canvas.restore()
+            glowPaint.shader = null
+        }
         stroke.style = Paint.Style.STROKE
         stroke.strokeCap = Paint.Cap.ROUND
         stroke.strokeWidth = cell * 0.062f
         stroke.color = Color.argb((220 + 30 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
-        canvas.drawCircle(cx, cy, cell * (0.40f + 0.018f * pulse), stroke)
+        canvas.drawCircle(0f, 0f, cell * (0.40f + 0.018f * pulse), stroke)
         stroke.strokeWidth = cell * 0.022f
         stroke.color = Color.argb((120 + 60 * pulse).toInt().coerceIn(0, 255), 255, 214, 130)
-        canvas.drawCircle(cx, cy, cell * (0.47f + 0.02f * pulse), stroke)
+        canvas.drawCircle(0f, 0f, cell * (0.47f + 0.02f * pulse), stroke)
         stroke.strokeCap = Paint.Cap.BUTT
+        canvas.restore()
     }
 
     private fun drawCoordinates(canvas: Canvas) {
@@ -834,6 +967,12 @@ class BoardView @JvmOverloads constructor(
     }
 
     private fun drawPieces(canvas: Canvas, st: GameState) {
+        canvas.getClipBounds(clipRect)
+        val pad = cell * 0.95f
+        val left = clipRect.left - pad
+        val top = clipRect.top - pad
+        val right = clipRect.right + pad
+        val bottom = clipRect.bottom + pad
         // Every piece casts a soft contact shadow first, so no shadow lands on a piece.
         for (sq in 0..63) {
             val piece = st.board[sq]
@@ -841,10 +980,13 @@ class BoardView @JvmOverloads constructor(
             if (animating && sq == animTo) continue
             if (dragging && sq == dragSq) continue
             if (selected == sq && dragging) continue
+            val cx = centerX(sq)
+            val cy = centerY(sq)
+            if (cx < left || cx > right || cy < top || cy > bottom) continue
             PieceArt.drawShadow(
                 canvas,
-                centerX(sq),
-                centerY(sq) + cell * 0.385f,
+                cx,
+                cy + cell * 0.385f,
                 cell * 0.62f,
                 cell * 0.15f,
                 106
@@ -856,7 +998,10 @@ class BoardView @JvmOverloads constructor(
             if (animating && sq == animTo) continue
             if (dragging && sq == dragSq) continue
             if (selected == sq && dragging) continue
-            PieceArt.draw(canvas, piece, centerX(sq), centerY(sq), cell * 0.96f, 255, false)
+            val cx = centerX(sq)
+            val cy = centerY(sq)
+            if (cx < left || cx > right || cy < top || cy > bottom) continue
+            PieceArt.draw(canvas, piece, cx, cy, cell * 0.96f, 255, false)
         }
     }
 
@@ -952,12 +1097,17 @@ class BoardView @JvmOverloads constructor(
 
             MotionEvent.ACTION_MOVE -> {
                 if (dragSq >= 0) {
+                    val oldX = dragX
+                    val oldY = dragY
+                    val wasDragging = dragging
                     dragX = event.x
                     dragY = event.y
                     if (!dragging && (abs(event.x - downX) > cell * 0.13f || abs(event.y - downY) > cell * 0.13f)) {
                         dragging = true
                     }
-                    if (dragging) invalidate()
+                    if (dragging) {
+                        if (wasDragging) invalidateDragSpan(oldX, oldY, dragX, dragY) else invalidate()
+                    }
                 }
                 return true
             }
@@ -987,6 +1137,16 @@ class BoardView @JvmOverloads constructor(
             }
         }
         return true
+    }
+
+    /** Repaints only the span between the old and the new point of a dragged piece. */
+    private fun invalidateDragSpan(oldX: Float, oldY: Float, newX: Float, newY: Float) {
+        val pad = cell * 0.95f
+        val l = (min(oldX, newX) - pad).toInt().coerceAtLeast(0)
+        val t = (min(oldY, newY) - pad).toInt().coerceAtLeast(0)
+        val r = (max(oldX, newX) + pad).toInt().coerceAtMost(width)
+        val b = (max(oldY, newY) + pad).toInt().coerceAtMost(height)
+        if (l < r && t < b) invalidate(l, t, r, b) else invalidate()
     }
 
     private fun attemptMove(m: Int, st: GameState) {

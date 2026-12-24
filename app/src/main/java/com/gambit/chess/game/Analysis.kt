@@ -100,7 +100,7 @@ object Analysis {
         progress: (Int) -> Unit = {},
         cancelled: () -> Boolean = { false }
     ): GameReview? {
-        val engine = Engine(Difficulty.MEDIUM)
+        val engine = Engine(Difficulty.MEDIUM, cancelCheck = { cancelled() })
         val state = GameState()
         val out = ArrayList<ReviewedMove>(moves.size)
 
@@ -111,6 +111,7 @@ object Analysis {
 
             val side = state.side
             val scores = engine.rootScores(state, REVIEW_DEPTH, REVIEW_BUDGET_MS)
+            if (cancelled()) return null
             var best: ScoredMove? = null
             var played: ScoredMove? = null
             for (s in scores) {

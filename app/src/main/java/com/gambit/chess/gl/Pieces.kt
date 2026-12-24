@@ -183,7 +183,37 @@ object Pieces {
         0.090f, 0.078f, 0.064f, 0.048f, 0.030f
     )
 
+    private val cache = HashMap<Int, MeshData>()
+    private val lock = Any()
+    private var preparing = false
+
     fun build(type: Int): MeshData {
+        synchronized(lock) { cache[type]?.let { return it } }
+        val mesh = buildMesh(type)
+        synchronized(lock) {
+            val existing = cache[type]
+            if (existing != null) return existing
+            cache[type] = mesh
+            return mesh
+        }
+    }
+
+    /** Builds all six piece meshes off the main thread so the first move never hitches. */
+    fun prepareAll() {
+        synchronized(lock) {
+            if (preparing || cache.size >= 6) return
+            preparing = true
+        }
+        Thread({
+            try {
+                for (type in PAWN..KING) build(type)
+            } finally {
+                synchronized(lock) { preparing = false }
+            }
+        }, "gambit-pieces3d").apply { isDaemon = true }.start()
+    }
+
+    private fun buildMesh(type: Int): MeshData {
         val builder = MeshBuilder()
         when (type) {
             PAWN -> builder.lathe(PAWN_PROFILE, SEGMENTS, WHITE)

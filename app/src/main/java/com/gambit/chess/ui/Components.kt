@@ -129,6 +129,7 @@ fun Context.topBar(
 /** Sets up the window colours, the piece art and the vibration switch. */
 fun Activity.prepareWindow() {
     PieceArt.attach(this)
+    com.gambit.chess.gl.Pieces.prepareAll()
     Haptics.enabled = GameStore(this).haptics
     window.statusBarColor = Palette.bg
     window.navigationBarColor = Palette.bg

@@ -65,6 +65,8 @@ import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.title
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -91,6 +93,11 @@ class GameActivity : Activity() {
     private var gameOver = false
     private var paused = false
     private var generation = 0
+    private val engineExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "gambit-engine").apply { isDaemon = true }
+    }
+    @Volatile
+    private var activeSearch: Engine? = null
     private var flipped = false
     private var resultTag = "*"
     private var resultTitle = ""
@@ -223,6 +230,8 @@ class GameActivity : Activity() {
 
     override fun onDestroy() {
         generation++
+        cancelSearch()
+        engineExecutor.shutdownNow()
         handler.removeCallbacks(ticker)
         super.onDestroy()
     }
@@ -738,6 +747,7 @@ class GameActivity : Activity() {
      */
     private fun startNewGame(swapSides: Boolean = false) {
         generation++
+        cancelSearch()
         if (swapSides) {
             if (mode == Mode.VS_AI) {
                 humanColor = if (humanColor == WHITE) BLACK else WHITE
@@ -839,6 +849,12 @@ class GameActivity : Activity() {
         refreshUi()
     }
 
+    /** Stops the search that is running, if any, keeping the last finished depth. */
+    private fun cancelSearch() {
+        activeSearch?.cancel()
+        activeSearch = null
+    }
+
     private fun maybeStartEngine() {
         if (gameOver) return
         if (mode != Mode.VS_AI) return
@@ -852,13 +868,17 @@ class GameActivity : Activity() {
         val snapshot = game.clone()
         val level = difficulty
         val myGeneration = generation
-        Thread {
+        cancelSearch()
+        val engine = Engine(level)
+        activeSearch = engine
+        engineExecutor.execute {
             val move = try {
-                Engine(level).findBestMove(snapshot)
+                engine.findBestMove(snapshot)
             } catch (t: Throwable) {
                 0
             }
             runOnUiThread {
+                if (activeSearch === engine) activeSearch = null
                 if (myGeneration != generation) return@runOnUiThread
                 thinking = false
                 if (move != 0 && game.isLegal(move)) {
@@ -868,7 +888,7 @@ class GameActivity : Activity() {
                     refreshUi()
                 }
             }
-        }.start()
+        }
     }
 
     private fun checkEnd(): Boolean {
@@ -901,6 +921,8 @@ class GameActivity : Activity() {
 
     private fun finishGame(title: String, detail: String) {
         if (gameOver) return
+        generation++
+        cancelSearch()
         gameOver = true
         thinking = false
         paused = false
@@ -950,6 +972,7 @@ class GameActivity : Activity() {
     private fun resign() {
         if (gameOver) return
         generation++
+        cancelSearch()
         thinking = false
         val loser = when {
             mode == Mode.VS_AI -> humanColor
@@ -963,6 +986,7 @@ class GameActivity : Activity() {
     private fun undoMove() {
         if (paused || thinking || moveHistory.isEmpty() || gameOver) return
         generation++
+        cancelSearch()
         hideResult()
         board.cancelAnimation()
         board.clearHint()
@@ -995,19 +1019,23 @@ class GameActivity : Activity() {
         val myGeneration = generation
         thinking = true
         refreshUi()
-        Thread {
+        cancelSearch()
+        val engine = Engine(Difficulty.MEDIUM)
+        activeSearch = engine
+        engineExecutor.execute {
             val move = try {
-                Engine(Difficulty.MEDIUM).findBestMove(snapshot)
+                engine.findBestMove(snapshot)
             } catch (t: Throwable) {
                 0
             }
             runOnUiThread {
+                if (activeSearch === engine) activeSearch = null
                 if (myGeneration != generation) return@runOnUiThread
                 thinking = false
                 if (move != 0) board.showHint(move)
                 refreshUi()
             }
-        }.start()
+        }
     }
 
     // ---------------------------------------------------------------- rendering

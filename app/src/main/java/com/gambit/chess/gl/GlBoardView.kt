@@ -96,14 +96,19 @@ internal object Camera3D {
     }
 
     fun eye(aspect: Float, azimuthDeg: Float, pitchDeg: Float, zoom: Float): FloatArray {
+        val out = FloatArray(3)
+        eyeInto(out, aspect, azimuthDeg, pitchDeg, zoom)
+        return out
+    }
+
+    /** Writes the camera position into [out] without allocating, for the render loop. */
+    fun eyeInto(out: FloatArray, aspect: Float, azimuthDeg: Float, pitchDeg: Float, zoom: Float) {
         val d = distance(aspect, zoom)
         val pitch = Math.toRadians(clampPitch(pitchDeg).toDouble())
         val azimuth = Math.toRadians(azimuthDeg.toDouble())
-        return floatArrayOf(
-            (d * cos(pitch) * sin(azimuth)).toFloat(),
-            (TARGET_Y + d * sin(pitch)).toFloat(),
-            (d * cos(pitch) * cos(azimuth)).toFloat()
-        )
+        out[0] = (d * cos(pitch) * sin(azimuth)).toFloat()
+        out[1] = (TARGET_Y + d * sin(pitch)).toFloat()
+        out[2] = (d * cos(pitch) * cos(azimuth)).toFloat()
     }
 
     fun viewMatrix(
@@ -949,6 +954,20 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private val viewMatrix = FloatArray(16)
     private val viewProjection = FloatArray(16)
     private val model = FloatArray(16)
+    private val eye = FloatArray(3)
+
+    // Cached uniform state: a value the shader already holds is never uploaded twice.
+    private var hasBase = false
+    private val baseCache = FloatArray(3)
+    private val eyeCache = FloatArray(3)
+    private var hasEye = false
+    private var rimCache = Float.NaN
+    private var grainCache = Float.NaN
+    private var specularCache = Float.NaN
+    private var shininessCache = Float.NaN
+    private var alphaCache = Float.NaN
+    private var materialCache = Int.MIN_VALUE
+    private var lastPieceFinish: Material? = null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         loaded = false
@@ -979,6 +998,19 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         uGrain = GLES20.glGetUniformLocation(program, "uGrain")
         uMaterial = GLES20.glGetUniformLocation(program, "uMaterial")
         uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
+
+        // The studio lights never change: upload them once with the program, not per frame.
+        GLES20.glUseProgram(program)
+        GLES20.glUniform3f(uLightDir, 0.42f, 0.80f, 0.42f)
+        GLES20.glUniform3f(uLightColor, 1.05f, 0.95f, 0.82f)
+        GLES20.glUniform3f(uFillDir, -0.55f, 0.38f, -0.74f)
+        GLES20.glUniform3f(uFillColor, 0.32f, 0.43f, 0.58f)
+        GLES20.glUniform3f(uAmbient, 0.24f, 0.26f, 0.30f)
+        GLES20.glUniform3f(uRimColor, 0.80f, 0.90f, 1.00f)
+        GLES20.glUniform1f(uFloorY, BoardGeometry.FLOOR_Y)
+        GLES20.glUseProgram(0)
+        resetUniformCache()
+        lastPieceFinish = null
 
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -1164,9 +1196,12 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         val azimuth = view.effectiveAzimuth(nowMs)
         val pitch = view.effectivePitch(nowMs)
         Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
-        Camera3D.viewMatrix(viewMatrix, aspect, azimuth, pitch, view.cameraZoom)
+        Camera3D.eyeInto(eye, aspect, azimuth, pitch, view.cameraZoom)
+        Matrix.setLookAtM(
+            viewMatrix, 0, eye[0], eye[1], eye[2],
+            0f, Camera3D.TARGET_Y, 0f, 0f, 1f, 0f
+        )
         Matrix.multiplyMM(viewProjection, 0, projection, 0, viewMatrix, 0)
-        val eye = Camera3D.eye(aspect, azimuth, pitch, view.cameraZoom)
 
         // A profile that renders above or below the screen size goes through the target:
         // larger for anti-aliasing, smaller to fill fewer pixels.
@@ -1195,6 +1230,75 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         }
     }
 
+    private fun resetUniformCache() {
+        hasBase = false
+        hasEye = false
+        rimCache = Float.NaN
+        grainCache = Float.NaN
+        specularCache = Float.NaN
+        shininessCache = Float.NaN
+        alphaCache = Float.NaN
+        materialCache = Int.MIN_VALUE
+    }
+
+    private fun setBase(r: Float, g: Float, b: Float) {
+        if (hasBase && baseCache[0] == r && baseCache[1] == g && baseCache[2] == b) return
+        baseCache[0] = r
+        baseCache[1] = g
+        baseCache[2] = b
+        hasBase = true
+        GLES20.glUniform3f(uBase, r, g, b)
+    }
+
+    private fun setSide(side: FloatArray) {
+        setBase(side[0], side[1], side[2])
+    }
+
+    private fun setEye(eye: FloatArray) {
+        if (hasEye && eyeCache[0] == eye[0] && eyeCache[1] == eye[1] && eyeCache[2] == eye[2]) return
+        eyeCache[0] = eye[0]
+        eyeCache[1] = eye[1]
+        eyeCache[2] = eye[2]
+        hasEye = true
+        GLES20.glUniform3f(uEye, eye[0], eye[1], eye[2])
+    }
+
+    private fun setRim(v: Float) {
+        if (rimCache == v) return
+        rimCache = v
+        GLES20.glUniform1f(uRim, v)
+    }
+
+    private fun setGrain(v: Float) {
+        if (grainCache == v) return
+        grainCache = v
+        GLES20.glUniform1f(uGrain, v)
+    }
+
+    private fun setSpecular(v: Float) {
+        if (specularCache == v) return
+        specularCache = v
+        GLES20.glUniform1f(uSpecular, v)
+    }
+
+    private fun setShininess(v: Float) {
+        if (shininessCache == v) return
+        shininessCache = v
+        GLES20.glUniform1f(uShininess, v)
+    }
+
+    private fun setAlpha(v: Float) {
+        if (alphaCache == v) return
+        alphaCache = v
+        GLES20.glUniform1f(uAlpha, v)
+    }
+
+    private fun setMaterial(v: Int) {
+        if (materialCache == v) return
+        materialCache = v
+        GLES20.glUniform1i(uMaterial, v)
+    }
+
     /** Draws the board, its markers, the shadows and every piece into the current target. */
     private fun drawScene(snapshot: BoardFrame, eye: FloatArray) {
         GLES20.glUseProgram(program)
@@ -1202,16 +1306,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         GLES20.glEnableVertexAttribArray(aNormal)
         GLES20.glEnableVertexAttribArray(aColor)
         GLES20.glUniformMatrix4fv(uViewProj, 1, false, viewProjection, 0)
-        // Studio lighting: a warm key from the upper right, a cool fill from the left
-        // and a cool rim that outlines the pieces against the dark room.
-        GLES20.glUniform3f(uLightDir, 0.42f, 0.80f, 0.42f)
-        GLES20.glUniform3f(uLightColor, 1.05f, 0.95f, 0.82f)
-        GLES20.glUniform3f(uFillDir, -0.55f, 0.38f, -0.74f)
-        GLES20.glUniform3f(uFillColor, 0.32f, 0.43f, 0.58f)
-        GLES20.glUniform3f(uAmbient, 0.24f, 0.26f, 0.30f)
-        GLES20.glUniform3f(uRimColor, 0.80f, 0.90f, 1.00f)
-        GLES20.glUniform1f(uFloorY, BoardGeometry.FLOOR_Y)
-        GLES20.glUniform3f(uEye, eye[0], eye[1], eye[2])
+        setEye(eye)
 
         if (snapshot.version != builtVersion) {
             boardMesh?.update(BoardGeometry.board(snapshot.colors))
@@ -1220,8 +1315,11 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
 
         val boardFinish = view.boardFinish
         val pieceFinish = view.pieceFinish
-        pieceLight = pieceFinish.lightChannels()
-        pieceDark = pieceFinish.darkChannels()
+        if (pieceFinish !== lastPieceFinish) {
+            lastPieceFinish = pieceFinish
+            pieceLight = pieceFinish.lightChannels()
+            pieceDark = pieceFinish.darkChannels()
+        }
         val lightSide = pieceLight
         val darkSide = pieceDark
 
@@ -1244,15 +1342,15 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         // that can afford the extra passes.
         if (shadows > 0) {
             GLES20.glDepthMask(false)
-            GLES20.glUniform1f(uRim, 0f)
-            GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+            setRim(0f)
+            setBase(1f, 1f, 1f)
             place(0f, 0f, 0f, 0f, 1f)
-            GLES20.glUniform1i(uMaterial, -3)
-            GLES20.glUniform1f(uAlpha, if (shadows >= 2) 0.62f else 0.5f)
+            setMaterial(-3)
+            setAlpha(if (shadows >= 2) 0.62f else 0.5f)
             floorMesh?.draw(aPos, aNormal, aColor)
 
-            GLES20.glUniform1i(uMaterial, -4)
-            GLES20.glUniform1f(uAlpha, if (shadows >= 2) 0.34f else 0.22f)
+            setMaterial(-4)
+            setAlpha(if (shadows >= 2) 0.34f else 0.22f)
             placeReflected()
             boardMesh?.draw(aPos, aNormal, aColor)
             frameMesh?.draw(aPos, aNormal, aColor)
@@ -1260,62 +1358,96 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         }
 
         // The board: the palette gives the colours, the finish gives the pattern and gloss.
-        GLES20.glUniform1f(uAlpha, 1f)
+        setAlpha(1f)
         place(0f, 0f, 0f, 0f, 1f)
-        GLES20.glUniform3f(uBase, 1f, 1f, 1f)
-        GLES20.glUniform1i(uMaterial, boardFinish.pattern)
-        GLES20.glUniform1f(uRim, 0.08f)
-        GLES20.glUniform1f(uGrain, boardFinish.grain)
-        GLES20.glUniform1f(uSpecular, boardFinish.specular)
-        GLES20.glUniform1f(uShininess, boardFinish.shininess)
+        setBase(1f, 1f, 1f)
+        setMaterial(boardFinish.pattern)
+        setRim(0.08f)
+        setGrain(boardFinish.grain)
+        setSpecular(boardFinish.specular)
+        setShininess(boardFinish.shininess)
         boardMesh?.draw(aPos, aNormal, aColor)
 
         // The frame is the same finish, quieter, with a little more edge light.
         place(0f, 0f, 0f, 0f, 1f)
-        GLES20.glUniform1f(uRim, 0.28f)
-        GLES20.glUniform1f(uGrain, boardFinish.grain * 0.55f)
-        GLES20.glUniform1f(uSpecular, boardFinish.specular * 0.8f)
+        setRim(0.28f)
+        setGrain(boardFinish.grain * 0.55f)
+        setSpecular(boardFinish.specular * 0.8f)
         frameMesh?.draw(aPos, aNormal, aColor)
-        GLES20.glUniform1f(uRim, 0f)
+        setRim(0f)
 
         // Contact shadows under the pieces: soft, and only on the profiles that ask for them.
         if (shadows > 0) {
-            GLES20.glUniform1i(uMaterial, -2)
-            GLES20.glUniform1f(uGrain, 0f)
-            GLES20.glUniform1f(uSpecular, 0f)
-            GLES20.glUniform1f(uShininess, 8f)
-            GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+            setMaterial(-2)
+            setGrain(0f)
+            setSpecular(0f)
+            setShininess(8f)
+            setBase(1f, 1f, 1f)
+            val raisedVisible = snapshot.selected >= 0 && dragPiece == null &&
+                snapshot.squares.getOrElse(snapshot.selected) { EMPTY } != EMPTY &&
+                (anim == null || flight >= 1f || snapshot.selected != anim.to)
+            if (shadows >= 2) {
+                setAlpha(0.24f)
+                for (square in 0..63) {
+                    if (snapshot.squares[square] == EMPTY) continue
+                    if (anim != null && flight < 1f && square == anim.to) continue
+                    if (dragPiece != null && square == dragPiece.square) continue
+                    if (snapshot.selected == square && dragPiece == null) continue
+                    place(
+                        BoardGeometry.squareX(square) - 0.045f,
+                        0.004f,
+                        BoardGeometry.squareZ(square) - 0.04f,
+                        0f,
+                        1.3f
+                    )
+                    shadowMesh?.draw(aPos, aNormal, aColor)
+                }
+                if (raisedVisible) {
+                    setAlpha(0.16f)
+                    place(
+                        BoardGeometry.squareX(snapshot.selected) - 0.045f,
+                        0.004f,
+                        BoardGeometry.squareZ(snapshot.selected) - 0.04f,
+                        0f,
+                        1.44f
+                    )
+                    shadowMesh?.draw(aPos, aNormal, aColor)
+                }
+            }
+            setAlpha(if (shadows >= 2) 0.4f else 0.46f)
             for (square in 0..63) {
                 if (snapshot.squares[square] == EMPTY) continue
                 if (anim != null && flight < 1f && square == anim.to) continue
                 if (dragPiece != null && square == dragPiece.square) continue
-                val x = BoardGeometry.squareX(square)
-                val z = BoardGeometry.squareZ(square)
-                val raised = snapshot.selected == square && dragPiece == null
-                if (shadows >= 2) {
-                    place(x - 0.045f, 0.004f, z - 0.04f, 0f, if (raised) 1.44f else 1.3f)
-                    GLES20.glUniform1f(uAlpha, if (raised) 0.16f else 0.24f)
-                    shadowMesh?.draw(aPos, aNormal, aColor)
-                }
-                place(x - 0.025f, 0.0045f, z - 0.02f, 0f, if (raised) 1.0f else 0.88f)
-                GLES20.glUniform1f(
-                    uAlpha,
-                    when {
-                        raised -> 0.26f
-                        shadows >= 2 -> 0.4f
-                        else -> 0.46f
-                    }
+                if (snapshot.selected == square && dragPiece == null) continue
+                place(
+                    BoardGeometry.squareX(square) - 0.025f,
+                    0.0045f,
+                    BoardGeometry.squareZ(square) - 0.02f,
+                    0f,
+                    0.88f
+                )
+                shadowMesh?.draw(aPos, aNormal, aColor)
+            }
+            if (raisedVisible) {
+                setAlpha(0.26f)
+                place(
+                    BoardGeometry.squareX(snapshot.selected) - 0.025f,
+                    0.0045f,
+                    BoardGeometry.squareZ(snapshot.selected) - 0.02f,
+                    0f,
+                    1.0f
                 )
                 shadowMesh?.draw(aPos, aNormal, aColor)
             }
         }
 
         // Markers sit against the board: flat colour, no finish, no rim.
-        GLES20.glUniform1f(uAlpha, 1f)
-        GLES20.glUniform1i(uMaterial, -1)
-        GLES20.glUniform1f(uGrain, 0f)
-        GLES20.glUniform1f(uSpecular, 0f)
-        GLES20.glUniform1f(uShininess, 8f)
+        setAlpha(1f)
+        setMaterial(-1)
+        setGrain(0f)
+        setSpecular(0f)
+        setShininess(8f)
         for (square in snapshot.targets) {
             place(BoardGeometry.squareX(square), 0.006f, BoardGeometry.squareZ(square), 0f, 1f)
             discMesh?.draw(aPos, aNormal, aColor)
@@ -1328,9 +1460,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         // The check square breathes with a slow coral pulse while the king is in check.
         if (snapshot.checkSquare >= 0) {
             val breath = if (motionOn) (0.5 + 0.5 * Math.sin(now / 540.0)).toFloat() else 0.5f
-            GLES20.glUniform1f(uRim, 0f)
-            GLES20.glUniform1i(uMaterial, -5)
-            GLES20.glUniform1f(uAlpha, 0.28f + 0.58f * breath)
+            setRim(0f)
+            setMaterial(-5)
+            setAlpha(0.28f + 0.58f * breath)
             place(
                 BoardGeometry.squareX(snapshot.checkSquare),
                 0.004f,
@@ -1339,17 +1471,17 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 1f
             )
             checkGlowMesh?.draw(aPos, aNormal, aColor)
-            GLES20.glUniform1f(uAlpha, 1f)
+            setAlpha(1f)
         }
 
         // Pieces: the finish of the piece material, on the light and on the dark side,
         // with the studio rim tracing their silhouettes.
-        GLES20.glUniform1i(uMaterial, pieceFinish.pattern)
-        GLES20.glUniform1f(uGrain, pieceFinish.grain)
-        GLES20.glUniform1f(uSpecular, pieceFinish.specular)
-        GLES20.glUniform1f(uShininess, pieceFinish.shininess)
-        GLES20.glUniform1f(uRim, 0.62f)
-        GLES20.glUniform1f(uAlpha, 1f)
+        setMaterial(pieceFinish.pattern)
+        setGrain(pieceFinish.grain)
+        setSpecular(pieceFinish.specular)
+        setShininess(pieceFinish.shininess)
+        setRim(0.62f)
+        setAlpha(1f)
         for (square in 0..63) {
             val piece = snapshot.squares[square]
             if (piece == EMPTY) continue
@@ -1365,8 +1497,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 if (white) 0f else 180f,
                 1f
             )
-            val side = if (white) lightSide else darkSide
-            GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+            setSide(if (white) lightSide else darkSide)
             mesh.draw(aPos, aNormal, aColor)
         }
 
@@ -1385,8 +1516,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                         if (white) 0f else 180f,
                         Motion.SELECT_SCALE
                     )
-                    val side = if (white) lightSide else darkSide
-                    GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+                    setSide(if (white) lightSide else darkSide)
                     mesh.draw(aPos, aNormal, aColor)
                 }
             }
@@ -1404,7 +1534,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                     0f,
                     GlBoardView.PROMO_SCALE
                 )
-                GLES20.glUniform3f(uBase, lightSide[0], lightSide[1], lightSide[2])
+                setBase(lightSide[0], lightSide[1], lightSide[2])
                 mesh.draw(aPos, aNormal, aColor)
             }
         }
@@ -1428,10 +1558,13 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             val fromZ = BoardGeometry.squareZ(anim.from)
             val toX = BoardGeometry.squareX(anim.to)
             val toZ = BoardGeometry.squareZ(anim.to)
-            val point = Motion.position(fromX, fromZ, toX, toZ, flight)
+            val e = Motion.ease(flight)
+            val px = fromX + (toX - fromX) * e
+            val py = Motion.lift(flight)
+            val pz = fromZ + (toZ - fromZ) * e
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-            drawFlightShadow(point[0], point[2], point[1])
-            drawFlyingPiece(anim, point[0], point[1], point[2], flight, toX - fromX, toZ - fromZ)
+            drawFlightShadow(px, pz, py)
+            drawFlyingPiece(anim, px, py, pz, flight, toX - fromX, toZ - fromZ)
         }
 
         // The tiny squash as the piece settles on its landing square.
@@ -1491,9 +1624,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
         Matrix.scaleM(model, 0, pop, pop, pop)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
-        val side = if (white) pieceLight else pieceDark
-        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
-        GLES20.glUniform1f(uAlpha, 1f)
+        setSide(if (white) pieceLight else pieceDark)
+        setAlpha(1f)
         mesh.draw(aPos, aNormal, aColor)
     }
 
@@ -1501,23 +1633,23 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private fun drawFlightShadow(x: Float, z: Float, height: Float) {
         val fly = (height / Motion.LIFT).coerceIn(0f, 1f)
         GLES20.glDepthMask(false)
-        GLES20.glUniform1i(uMaterial, -2)
-        GLES20.glUniform1f(uRim, 0f)
-        GLES20.glUniform1f(uGrain, 0f)
-        GLES20.glUniform1f(uSpecular, 0f)
-        GLES20.glUniform1f(uShininess, 8f)
-        GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+        setMaterial(-2)
+        setRim(0f)
+        setGrain(0f)
+        setSpecular(0f)
+        setShininess(8f)
+        setBase(1f, 1f, 1f)
         place(x - 0.05f, 0.006f, z - 0.04f, 0f, 0.9f + 0.65f * fly)
-        GLES20.glUniform1f(uAlpha, 0.34f * (1f - 0.45f * fly))
+        setAlpha(0.34f * (1f - 0.45f * fly))
         shadowMesh?.draw(aPos, aNormal, aColor)
         GLES20.glDepthMask(true)
         val finish = view.pieceFinish
-        GLES20.glUniform1i(uMaterial, finish.pattern)
-        GLES20.glUniform1f(uGrain, finish.grain)
-        GLES20.glUniform1f(uSpecular, finish.specular)
-        GLES20.glUniform1f(uShininess, finish.shininess)
-        GLES20.glUniform1f(uRim, 0.62f)
-        GLES20.glUniform1f(uAlpha, 1f)
+        setMaterial(finish.pattern)
+        setGrain(finish.grain)
+        setSpecular(finish.specular)
+        setShininess(finish.shininess)
+        setRim(0.62f)
+        setAlpha(1f)
     }
 
     /** The piece at its landing square, squashing a hair and springing back to rest. */
@@ -1532,9 +1664,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
         Matrix.scaleM(model, 0, sxz, sy, sxz)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
-        val side = if (white) pieceLight else pieceDark
-        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
-        GLES20.glUniform1f(uAlpha, 1f)
+        setSide(if (white) pieceLight else pieceDark)
+        setAlpha(1f)
         mesh.draw(aPos, aNormal, aColor)
     }
 
@@ -1570,11 +1701,10 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         Matrix.translateM(model, 0, -dx * pivot, 0f, -dz * pivot)
         Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
-        val side = if (white) pieceLight else pieceDark
-        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
-        GLES20.glUniform1f(uAlpha, alpha)
+        setSide(if (white) pieceLight else pieceDark)
+        setAlpha(alpha)
         mesh.draw(aPos, aNormal, aColor)
-        GLES20.glUniform1f(uAlpha, 1f)
+        setAlpha(1f)
     }
 
     /** Draws one piece at a point of the board: the moves, the capture and the drag. */
@@ -1582,11 +1712,10 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         val mesh = pieceMeshes[typeOf(piece)] ?: return
         val white = colorOf(piece) == WHITE
         place(x, y, z, if (white) 0f else 180f, scale)
-        val side = if (white) pieceLight else pieceDark
-        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
-        GLES20.glUniform1f(uAlpha, alpha)
+        setSide(if (white) pieceLight else pieceDark)
+        setAlpha(alpha)
         mesh.draw(aPos, aNormal, aColor)
-        GLES20.glUniform1f(uAlpha, 1f)
+        setAlpha(1f)
     }
 
     private fun place(x: Float, y: Float, z: Float, degrees: Float, scale: Float) {

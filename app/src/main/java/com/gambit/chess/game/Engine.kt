@@ -10,7 +10,11 @@ enum class Difficulty(val title: String, val blurb: String, val depth: Int, val 
 
 class ScoredMove(val move: Int, val score: Int)
 
-class Engine(private val difficulty: Difficulty, private val rng: Random = Random.Default) {
+class Engine(
+    private val difficulty: Difficulty,
+    private val rng: Random = Random.Default,
+    private val cancelCheck: (() -> Boolean)? = null
+) {
 
     private val st = GameState()
     private var deadline = 0L
@@ -20,8 +24,19 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
     private val killers = Array(96) { IntArray(2) }
     private val history = IntArray(64 * 64)
 
+    /** Set by [cancel] to stop the running search early and keep its last finished depth. */
+    @Volatile
+    private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+    }
+
+    private fun isCancelled(): Boolean = cancelled || (cancelCheck?.invoke() ?: false)
+
     fun findBestMove(pos: GameState): Int {
         prepare(pos, difficulty.budgetMs)
+        if (isCancelled()) return 0
         val roots = st.legalMoves()
         if (roots.size == 0) return 0
         if (roots.size == 1) return roots.moves[0]
@@ -39,6 +54,7 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
      */
     fun search(pos: GameState, depth: Int, budgetMs: Long): ScoredMove {
         prepare(pos, budgetMs)
+        if (isCancelled()) return ScoredMove(0, 0)
         val roots = st.legalMoves()
         if (roots.size == 0) return ScoredMove(0, 0)
         if (roots.size == 1) {
@@ -57,15 +73,17 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
      */
     fun rootScores(pos: GameState, depth: Int, budgetMs: Long): List<ScoredMove> {
         prepare(pos, budgetMs)
+        if (isCancelled()) return emptyList()
         val roots = st.legalMoves()
         val out = ArrayList<ScoredMove>(roots.size)
         for (i in 0 until roots.size) {
+            if (isCancelled()) break
             val m = roots.moves[i]
             if (!st.isLegal(m)) continue
             st.makeMove(m)
             val sc = -negamax(depth - 1, -INF, INF, 1)
             st.unmakeMove()
-            if (timeUp) break
+            if (timeUp || isCancelled()) break
             out.add(ScoredMove(m, sc))
         }
         return out
@@ -96,11 +114,13 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
         var list = roots.toList()
 
         for (depth in 1..maxDepth) {
+            if (isCancelled()) break
             var alpha = -INF
             var iterBest = -INF
             var iterMove = best
             list = bestFirst(list, best)
             for (m in list) {
+                if (isCancelled()) break
                 if (!st.isLegal(m)) continue
                 st.makeMove(m)
                 val sc = -negamax(depth - 1, -INF, -alpha, 1)
@@ -113,6 +133,7 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
                 if (sc > alpha) alpha = sc
             }
             if (timeUp) break
+            if (iterBest == -INF) break
             best = iterMove
             lastScore = iterBest
             if (iterBest > MATE - 1000) break
@@ -126,6 +147,7 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
         val vals = ArrayList<Int>(roots.size)
         var bestVal = -INF
         for (i in 0 until roots.size) {
+            if (isCancelled()) break
             val m = roots.moves[i]
             st.makeMove(m)
             val v = -negamax(1, -INF, INF, 1)
@@ -134,6 +156,7 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
             vals.add(v)
             if (v > bestVal) bestVal = v
         }
+        if (cand.isEmpty()) return roots.moves[0]
         val pool = ArrayList<Int>()
         for (i in cand.indices) if (vals[i] >= bestVal - difficulty.noise) pool.add(cand[i])
         return if (pool.isEmpty()) cand[0] else pool[rng.nextInt(pool.size)]
@@ -148,7 +171,13 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
     }
 
     private fun negamax(depth: Int, alpha0: Int, beta: Int, ply: Int): Int {
-        if ((nodes and 1023) == 0 && System.currentTimeMillis() > deadline) timeUp = true
+        if ((nodes and 255) == 0) {
+            if (isCancelled()) {
+                timeUp = true
+                return 0
+            }
+            if ((nodes and 1023) == 0 && System.currentTimeMillis() > deadline) timeUp = true
+        }
         if (timeUp) return 0
         nodes++
 
@@ -194,7 +223,13 @@ class Engine(private val difficulty: Difficulty, private val rng: Random = Rando
     }
 
     private fun quiesce(alpha0: Int, beta: Int, ply: Int): Int {
-        if ((nodes and 1023) == 0 && System.currentTimeMillis() > deadline) timeUp = true
+        if ((nodes and 255) == 0) {
+            if (isCancelled()) {
+                timeUp = true
+                return 0
+            }
+            if ((nodes and 1023) == 0 && System.currentTimeMillis() > deadline) timeUp = true
+        }
         if (timeUp) return 0
         nodes++
 
