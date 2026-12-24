@@ -32,9 +32,6 @@ jobs:
           from PIL import Image, ImageDraw
 
           out = Path("app/src/main/resources/knight.bin")
-          if out.exists():
-              print("knight.bin already present")
-              raise SystemExit(0)
 
           url = "https://raw.githubusercontent.com/clarkerubber/Staunton-Pieces/master/Source/Staunton/Knight/Knight.STL"
           req = urllib.request.Request(url, headers={"User-Agent": "gambit-build"})
@@ -42,6 +39,44 @@ jobs:
           source = trimesh.load(io.BytesIO(raw), file_type="stl", process=True)
           print("source vertices:", len(source.vertices), "faces:", len(source.faces))
           print("source bounds:", source.bounds.tolist(), "extents:", source.extents.tolist())
+
+          def render_mesh(verts_in, faces_in, axis_u, axis_v, axis_d, name):
+              size = 460
+              img = Image.new("RGB", (size, size), (16, 12, 10))
+              draw = ImageDraw.Draw(img)
+              u = verts_in[:, axis_u].copy()
+              v = verts_in[:, axis_v].copy()
+              d = verts_in[:, axis_d].copy()
+              lo_u, hi_u = u.min(), u.max()
+              lo_v, hi_v = v.min(), v.max()
+              span = max(hi_u - lo_u, hi_v - lo_v, 1e-9)
+              mid_u = (lo_u + hi_u) / 2
+              mid_v = (lo_v + hi_v) / 2
+              margin = 0.12 * size
+              scale_px = (size - 2 * margin) / span
+              order = np.argsort(d[faces_in].mean(axis=1))
+              light = np.array([0.3, 0.8, 0.5])
+              light = light / np.linalg.norm(light)
+              for fi in order:
+                  tri = faces_in[fi]
+                  p = verts_in[tri]
+                  n = np.cross(p[1] - p[0], p[2] - p[0])
+                  ln = np.linalg.norm(n)
+                  if ln < 1e-12:
+                      continue
+                  n = n / ln
+                  shade = 0.30 + 0.70 * max(0.0, float(np.dot(n, light)))
+                  c = int(max(0, min(255, 220 * shade)))
+                  pts2 = []
+                  for i in tri:
+                      px = size / 2 + (u[i] - mid_u) * scale_px
+                      py = size / 2 - (v[i] - mid_v) * scale_px
+                      pts2.append((px, py))
+                  draw.polygon(pts2, fill=(c, int(c * 0.88), int(c * 0.68)))
+              img.save(name)
+
+          render_mesh(source.vertices, source.faces, 2, 1, 0, "source-side.png")
+          render_mesh(source.vertices, source.faces, 0, 1, 2, "source-front.png")
 
           points = source.vertices.astype(np.float32)
           faces = source.faces.astype(np.int32)
@@ -116,43 +151,8 @@ jobs:
                   f.write(struct.pack(">H", int(face)))
           print("wrote", out, out.stat().st_size, "bytes")
 
-          def render(axis_u, axis_v, axis_d, name, flip_u=False):
-              size = 460
-              img = Image.new("RGB", (size, size), (16, 12, 10))
-              draw = ImageDraw.Draw(img)
-              u = verts[:, axis_u].copy()
-              v = verts[:, axis_v].copy()
-              d = verts[:, axis_d].copy()
-              if flip_u:
-                  u = -u
-              lo_u, hi_u = u.min(), u.max()
-              lo_v, hi_v = v.min(), v.max()
-              span = max(hi_u - lo_u, hi_v - lo_v, 1e-9)
-              mid_u = (lo_u + hi_u) / 2
-              mid_v = (lo_v + hi_v) / 2
-              margin = 0.12 * size
-              scale_px = (size - 2 * margin) / span
-              order = np.argsort(d.mean(axis=0)) if False else np.argsort(d[faces].mean(axis=1))
-              light = np.array([0.3, 0.8, 0.5])
-              light = light / np.linalg.norm(light)
-              for fi in order:
-                  tri = faces[fi]
-                  p = verts[tri]
-                  n = np.cross(p[1] - p[0], p[2] - p[0])
-                  ln = np.linalg.norm(n)
-                  if ln < 1e-12:
-                      continue
-                  n = n / ln
-                  shade = 0.30 + 0.70 * max(0.0, float(np.dot(n, light)))
-                  c = int(max(0, min(255, 220 * shade)))
-                  pts2 = []
-                  for i in tri:
-                      px = size / 2 + (u[i] - mid_u) * scale_px
-                      py = size / 2 - (v[i] - mid_v) * scale_px
-                      pts2.append((px, py))
-                  draw.polygon(pts2, fill=(c, int(c * 0.88), int(c * 0.68)))
-
-              img.save(name)
+          def render(axis_u, axis_v, axis_d, name):
+              render_mesh(verts, faces, axis_u, axis_v, axis_d, name)
 
           render(2, 1, 0, "knight-side.png")
           render(0, 1, 2, "knight-front.png")
@@ -168,7 +168,7 @@ jobs:
           fi
           git config user.name "Gambit CI"
           git config user.email "gambit-ci@users.noreply.github.com"
-          git add app/src/main/resources/knight.bin knight-side.png knight-front.png
+          git add app/src/main/resources/knight.bin knight-side.png knight-front.png source-side.png source-front.png
           if git diff --cached --quiet; then
             echo "nothing to commit"
           else
