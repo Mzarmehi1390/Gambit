@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.GameState
-import com.gambit.chess.game.KNIGHT
 import com.gambit.chess.game.Mv
 import com.gambit.chess.game.PAWN
 import com.gambit.chess.game.WHITE
@@ -1986,15 +1985,8 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         setAlpha(1f)
     }
 
-    /** The knights are turned sideways so their horse-head profile faces the camera. */
-    private fun yawFor(piece: Int): Float {
-        val white = colorOf(piece) == WHITE
-        return if (typeOf(piece) == KNIGHT) {
-            if (white) 90f else 270f
-        } else {
-            if (white) 0f else 180f
-        }
-    }
+    /** Every piece turns with its side, so the knights face forward toward the opponent. */
+    private fun yawFor(piece: Int): Float = if (colorOf(piece) == WHITE) 0f else 180f
 
     private fun place(x: Float, y: Float, z: Float, degrees: Float, scale: Float) {
         Matrix.setIdentityM(model, 0)
