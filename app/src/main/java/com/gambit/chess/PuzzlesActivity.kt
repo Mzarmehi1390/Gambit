@@ -3,6 +3,8 @@ package com.gambit.chess
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -34,6 +36,7 @@ import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.quietPill
 import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.title
@@ -53,9 +56,12 @@ class PuzzlesActivity : Activity() {
     private lateinit var modeButton: IconButton
     private var glAvailable = false
     private var use3d = false
+    private lateinit var overline: TextView
     private lateinit var goalText: TextView
+    private lateinit var themeText: TextView
     private lateinit var messageText: TextView
     private lateinit var streakText: TextView
+    private lateinit var bestText: TextView
     private lateinit var hintButton: TextView
     private lateinit var solutionText: TextView
 
@@ -84,29 +90,51 @@ class PuzzlesActivity : Activity() {
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
+            setPadding(0, 0, 0, dpi(12f))
         }
         val top = topBar("Puzzles", action = modeButton) { finish() }
-        column.addView(top)
+        column.addView(
+            top,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.setMargins(dpi(14f), dpi(6f), dpi(14f), 0)
+            }
+        )
 
-        val head = LinearLayout(this).apply {
+        // One bold goal on top, with quiet chips under it for the streak and the best.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(18f), dpi(4f), dpi(18f), dpi(8f))
+        }
+        overline = label("", 9f, Palette.accent, "sans-serif-medium", 0.24f)
+        header.addView(overline)
+        goalText = title("", 26f, Palette.text, 0.01f).apply {
+            setPadding(0, dpi(4f), 0, 0)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        header.addView(goalText)
+        themeText = label("", 11f, Palette.textDim, "sans-serif", 0.01f).apply {
+            setPadding(0, dpi(4f), 0, 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        header.addView(themeText)
+
+        val stats = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dpi(4f), 0, dpi(6f))
+            setPadding(0, dpi(10f), 0, 0)
         }
-        val goalBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        goalText = title("", 16f, Palette.text, 0.02f)
-        goalText.setPadding(0, 0, 0, dpi(4f))
-        goalBox.addView(goalText)
-        goalBox.addView(label("", 10f, Palette.textDim, "sans-serif", 0.01f).also { themeText = it })
-        head.addView(goalBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-        streakText = label("", 10f, Palette.accent, "sans-serif-medium", 0.12f).apply {
-            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
-            background = rounded(Color.argb(26, 242, 178, 74), 10f, Color.argb(74, 242, 178, 74), 1f)
-        }
-        head.addView(streakText)
-        column.addView(head)
+        streakText = statChip()
+        bestText = statChip()
+        stats.addView(
+            streakText,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.rightMargin = dpi(6f)
+            }
+        )
+        stats.addView(bestText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(stats)
+        column.addView(header)
 
         board2d = BoardView(this)
         board2d.onMove = { move -> onMove(move) }
@@ -118,40 +146,60 @@ class PuzzlesActivity : Activity() {
         board = board2d
         column.addView(boardHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        messageText = label("", 11f, Palette.textDim, "sans-serif", 0.01f)
-        messageText.setPadding(dpi(14f), dpi(12f), dpi(14f), dpi(12f))
-        messageText.background = rounded(Palette.card, 16f, Color.argb(22, 255, 255, 255), 1f)
-        messageText.setLineSpacing(dpi(3f).toFloat(), 1f)
-        column.addView(messageText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            it.topMargin = dpi(10f)
-        })
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(4f), dpi(16f), 0)
+        }
+        messageText = label("", 11.5f, Palette.textDim, "sans-serif", 0.01f).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dpi(2.5f).toFloat(), 1f)
+        }
+        bottom.addView(messageText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        solutionText = label("", 11f, Palette.mint, "sans-serif-medium", 0.02f)
-        solutionText.setPadding(dpi(4f), dpi(8f), dpi(4f), 0)
-        column.addView(solutionText)
+        solutionText = label("", 11f, Palette.mint, "sans-serif-medium", 0.02f).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(4f), 0, 0)
+        }
+        bottom.addView(solutionText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dpi(8f), 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(10f), 0, 0)
         }
-        hintButton = pill("Hint", false)
+        hintButton = quietPill("HINT", Palette.textDim)
         hintButton.setOnClickListener { showHint() }
-        val retry = pill("Retry", false)
+        val retry = quietPill("RETRY", Palette.textDim)
         retry.setOnClickListener { load(index, daily) }
-        val next = pill("Another", true)
+        val next = pill("ANOTHER", true).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            letterSpacing = 0.14f
+        }
         next.setOnClickListener {
             daily = false
             load((index + 1) % Puzzles.ALL.size, false)
         }
-        buttons.addView(hintButton, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
-        buttons.addView(retry, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) })
-        buttons.addView(next, LinearLayout.LayoutParams(0, dpi(46f), 1f))
-        column.addView(buttons)
+        buttons.addView(
+            hintButton,
+            LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(4f) }
+        )
+        buttons.addView(
+            retry,
+            LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(8f) }
+        )
+        buttons.addView(next, LinearLayout.LayoutParams(0, dpi(46f), 1.5f))
+        bottom.addView(buttons)
+        column.addView(bottom)
 
         setContentView(screenRoot(column))
-        Motion.enter(this, 30L, 55L, 14f, top, head, messageText, solutionText, buttons)
+        Motion.enter(this, 30L, 55L, 14f, top, header, messageText, solutionText, buttons)
         applyBoard()
         load(Puzzles.dailyIndex(localEpochDay()), true)
+    }
+
+    private fun statChip(): TextView = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
+        setPadding(dpi(10f), dpi(5f), dpi(10f), dpi(5f))
+        background = rounded(Palette.card, 10f, Color.argb(26, 255, 255, 255), 1f)
     }
 
     /** The cube button: the same 2D/3D choice the game screen uses, kept in the store. */
@@ -249,8 +297,6 @@ class PuzzlesActivity : Activity() {
         super.onPause()
     }
 
-    private var themeText: TextView? = null
-
     override fun onResume() {
         super.onResume()
         Sounds.enabled = store.sound
@@ -270,6 +316,8 @@ class PuzzlesActivity : Activity() {
         val s = store.puzzleState()
         val streak = s.activeStreak(today)
         streakText.text = if (streak > 0) "STREAK $streak" else "NO STREAK"
+        streakText.setTextColor(if (streak > 0) Palette.accent else Palette.textDim)
+        bestText.text = "BEST ${s.best}"
     }
 
     private fun load(puzzleIndex: Int, isDaily: Boolean) {
@@ -291,15 +339,18 @@ class PuzzlesActivity : Activity() {
         board.interactive = true
         board.refresh()
 
+        overline.text = if (isDaily) "TODAY'S TACTIC" else "PRACTICE"
         goalText.text = p.goal.label
-        themeText?.text = p.theme + if (isDaily) " · today's puzzle" else " · practice"
+        themeText.text = p.theme + if (isDaily) " · today's puzzle" else " · practice"
         solutionText.text = ""
+        messageText.setTextColor(Palette.textDim)
         messageText.text = if (isDaily) {
             "Find the move for ${sideName()}. Tap a piece and its square."
         } else {
             "Practice position. Find the move for ${sideName()}."
         }
         hintButton.isEnabled = true
+        hintButton.alpha = 1f
         paintStreak()
     }
 
@@ -340,8 +391,10 @@ class PuzzlesActivity : Activity() {
         board.interactive = false
         board.refresh()
         solutionText.text = "Solution: ${p.solution}"
+        messageText.setTextColor(Palette.mint)
         messageText.text = "Solved. ${p.theme}: ${p.hint}"
         hintButton.isEnabled = false
+        hintButton.alpha = 0.35f
         Sounds.play(SoundEvent.PUZZLE_SOLVED)
 
         val today = localEpochDay()
@@ -359,6 +412,7 @@ class PuzzlesActivity : Activity() {
         board.interactive = true
         board.refresh()
         val p = puzzle ?: return
+        messageText.setTextColor(Palette.accent)
         when {
             misses >= 2 -> {
                 messageText.text = "Not that one. Two misses: the solution is below."
@@ -375,6 +429,7 @@ class PuzzlesActivity : Activity() {
     private fun showHint() {
         val p = puzzle ?: return
         if (solved) return
+        messageText.setTextColor(Palette.accent)
         messageText.text = "Hint: ${p.hint}"
     }
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -31,9 +32,10 @@ import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
+import com.gambit.chess.ui.emptyState
 import com.gambit.chess.ui.label
-import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.quietPill
 import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.title
@@ -58,7 +60,8 @@ class ReviewActivity : Activity() {
     private var use3d = false
 
     private lateinit var evalBar: EvalBarView
-    private lateinit var verdictText: TextView
+    private lateinit var verdictBadge: TextView
+    private lateinit var moveTitle: TextView
     private lateinit var detailText: TextView
     private lateinit var accuracyText: TextView
     private lateinit var plyText: TextView
@@ -93,27 +96,35 @@ class ReviewActivity : Activity() {
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
+            setPadding(0, 0, 0, dpi(4f))
         }
         val top = topBar("Review", action = modeButton) { finish() }
-        column.addView(top)
+        column.addView(
+            top,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.setMargins(dpi(14f), dpi(6f), dpi(14f), 0)
+            }
+        )
 
         progressBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(0, dpi(40f), 0, 0)
+            setPadding(dpi(26f), 0, dpi(26f), 0)
         }
-        progressText = label("", 12f, Palette.textDim, "sans-serif", 0.02f).apply { gravity = Gravity.CENTER }
-        val cancel = pill("Cancel", false)
+        progressBox.addView(title("ANALYSING", 24f, Palette.text, 0.16f))
+        progressText = label("", 11.5f, Palette.textDim, "sans-serif", 0.02f).apply { gravity = Gravity.CENTER }
+        progressBox.addView(
+            progressText,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.topMargin = dpi(10f)
+                it.bottomMargin = dpi(18f)
+            }
+        )
+        val cancel = quietPill("CANCEL", Palette.textDim)
         cancel.setOnClickListener {
             cancelled = true
             finish()
         }
-        progressBox.addView(title("ANALYSING", 16f, Palette.text, 0.20f))
-        progressBox.addView(progressText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            it.topMargin = dpi(10f)
-            it.bottomMargin = dpi(18f)
-        })
         progressBox.addView(cancel, LinearLayout.LayoutParams(dpi(140f), dpi(44f)))
         column.addView(progressBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -123,14 +134,50 @@ class ReviewActivity : Activity() {
         }
         column.addView(contentBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        // The story runs down the screen: score, verdict, position, moves, controls.
         evalBar = EvalBarView(this)
-        contentBox.addView(evalBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(30f)))
+        contentBox.addView(
+            evalBar,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(32f)).also {
+                it.setMargins(dpi(16f), dpi(4f), dpi(16f), 0)
+            }
+        )
 
         accuracyText = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.16f).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dpi(6f), 0, dpi(4f))
+            setPadding(0, dpi(6f), 0, dpi(2f))
         }
-        contentBox.addView(accuracyText)
+        contentBox.addView(accuracyText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(18f), dpi(6f), dpi(18f), dpi(4f))
+        }
+        val verdictRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        verdictBadge = label("", 9.5f, Palette.accent, "sans-serif-black", 0.16f).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(9f), dpi(5f), dpi(9f), dpi(5f))
+        }
+        verdictRow.addView(verdictBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        moveTitle = title("", 20f, Palette.text, 0.01f).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        verdictRow.addView(
+            moveTitle,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dpi(10f) }
+        )
+        info.addView(verdictRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        detailText = label("", 11f, Palette.textDim, "sans-serif", 0.01f).apply {
+            setLineSpacing(dpi(2.5f).toFloat(), 1f)
+            setPadding(0, dpi(8f), 0, 0)
+        }
+        info.addView(detailText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentBox.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        infoBox = info
 
         board2d = BoardView(this)
         board2d.interactive = false
@@ -142,26 +189,24 @@ class ReviewActivity : Activity() {
         board = board2d
         contentBox.addView(boardHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val info = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
-            background = rounded(Palette.card, 18f, Color.argb(22, 255, 255, 255), 1f)
+        chipScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
-        verdictText = label("", 13f, Palette.text, "sans-serif-medium", 0.02f)
-        detailText = label("", 10f, Palette.textDim, "sans-serif", 0.01f)
-        info.addView(verdictText)
-        info.addView(detailText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            it.topMargin = dpi(4f)
-        })
-        contentBox.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-            it.topMargin = dpi(8f)
-        })
-        infoBox = info
+        chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dpi(10f), 0, dpi(10f), 0)
+        }
+        chipScroll.addView(
+            chips,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        contentBox.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(58f)))
 
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dpi(8f), 0, dpi(4f))
+            setPadding(dpi(16f), dpi(2f), dpi(16f), dpi(4f))
         }
         val prev = IconButton(this, R.drawable.ic_prev, Palette.text)
         prev.contentDescription = "Previous move"
@@ -169,23 +214,12 @@ class ReviewActivity : Activity() {
         val next = IconButton(this, R.drawable.ic_next, Palette.text)
         next.contentDescription = "Next move"
         next.setOnClickListener { showPly(ply + 1) }
-        plyText = label("", 10f, Palette.textDim, "monospace", 0.06f).apply { gravity = Gravity.CENTER }
-        nav.addView(prev, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+        plyText = label("", 11f, Palette.textDim, "monospace", 0.06f).apply { gravity = Gravity.CENTER }
+        nav.addView(prev, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         nav.addView(plyText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        nav.addView(next, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+        nav.addView(next, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         contentBox.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         navRow = nav
-
-        chipScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            background = rounded(Palette.card, 12f)
-        }
-        chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        chipScroll.addView(
-            chips,
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        contentBox.addView(chipScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(62f)))
 
         setContentView(screenRoot(column))
         Motion.enter(this, 30L, 60L, 14f, top, progressBox)
@@ -297,7 +331,13 @@ class ReviewActivity : Activity() {
 
     private fun startReview() {
         if (moves.isEmpty()) {
-            progressText.text = "This game has no moves to review."
+            progressBox.removeAllViews()
+            val empty = emptyState(null, "Nothing to review", "This game has no moves yet.")
+            progressBox.addView(
+                empty,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            Motion.enter(this, 40L, 0L, 14f, empty)
             return
         }
         running = true
@@ -333,7 +373,7 @@ class ReviewActivity : Activity() {
 
         progressBox.visibility = View.GONE
         contentBox.visibility = View.VISIBLE
-        Motion.enter(this, 0L, 50L, 14f, evalBar, accuracyText, infoBox, navRow, chipScroll)
+        Motion.enter(this, 0L, 50L, 14f, evalBar, accuracyText, infoBox, chipScroll, navRow)
 
         accuracyText.text = "WHITE ${result.accuracy(true)}%   ·   BLACK ${result.accuracy(false)}%"
         chips.removeAllViews()
@@ -362,16 +402,16 @@ class ReviewActivity : Activity() {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dpi(10f), dpi(6f), dpi(10f), dpi(6f))
+            setPadding(dpi(10f), dpi(8f), dpi(10f), dpi(8f))
             isClickable = true
             setOnClickListener { showPly(m.ply) }
         }
         Motion.press(c)
         c.addView(label(if (m.isWhiteMove) "${m.moveNumber}." else "…", 8.5f, Palette.textDim, "sans-serif-medium", 0.04f))
-        c.addView(title(m.san, 13f, Palette.text, 0.01f))
+        c.addView(title(m.san, 13.5f, Palette.text, 0.01f))
         c.addView(
             View(this).apply { background = rounded(verdictColor(m.verdict), 4f) },
-            LinearLayout.LayoutParams(dpi(22f), dpi(3f)).also { it.topMargin = dpi(4f) }
+            LinearLayout.LayoutParams(dpi(24f), dpi(3f)).also { it.topMargin = dpi(5f) }
         )
         return c
     }
@@ -393,8 +433,16 @@ class ReviewActivity : Activity() {
         evalBar.percent = Analysis.winPercent(m.evalAfter)
         evalBar.caption = formatEval(m.evalAfter)
 
-        verdictText.text = "${moveLabel(m)}  ·  ${m.verdict.label}"
-        verdictText.setTextColor(verdictColor(m.verdict))
+        val color = verdictColor(m.verdict)
+        verdictBadge.text = m.verdict.label.uppercase(Locale.US)
+        verdictBadge.setTextColor(color)
+        verdictBadge.background = rounded(
+            Color.argb(34, Color.red(color), Color.green(color), Color.blue(color)),
+            9f,
+            Color.argb(130, Color.red(color), Color.green(color), Color.blue(color)),
+            1f
+        )
+        moveTitle.text = moveLabel(m)
         detailText.text = if (m.verdict == Verdict.BEST) {
             "The engine's choice. Evaluation ${formatEval(m.evalBefore)} → ${formatEval(m.evalAfter)}"
         } else {
@@ -411,7 +459,10 @@ class ReviewActivity : Activity() {
                 1f
             )
         }
-        if (changed) chipViews.getOrNull(target)?.let { Motion.pulse(it) }
+        if (changed) {
+            Motion.pulse(verdictBadge)
+            chipViews.getOrNull(target)?.let { Motion.pulse(it) }
+        }
         chipScroll.post {
             val view = chipViews.getOrNull(target) ?: return@post
             chipScroll.smoothScrollTo((view.left - chipScroll.width / 2 + view.width / 2).coerceAtLeast(0), 0)

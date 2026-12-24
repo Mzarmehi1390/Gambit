@@ -4,11 +4,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import com.gambit.chess.data.ArchivedGame
@@ -20,9 +24,11 @@ import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
+import com.gambit.chess.ui.emptyState
+import com.gambit.chess.ui.hairline
 import com.gambit.chess.ui.label
-import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.quietPill
 import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.title
@@ -36,7 +42,10 @@ class LibraryActivity : Activity() {
 
     private lateinit var store: GameStore
     private lateinit var list: LinearLayout
+    private lateinit var countText: TextView
     private var entered = false
+    private val entryRows = ArrayList<View>()
+    private val entryMarks = ArrayList<View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,20 +54,31 @@ class LibraryActivity : Activity() {
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
+            setPadding(0, 0, 0, 0)
         }
         val top = topBar("Library") { finish() }
-        column.addView(top)
+        column.addView(
+            top,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.setMargins(dpi(14f), dpi(6f), dpi(14f), 0)
+            }
+        )
 
-        val importRow = LinearLayout(this).apply {
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dpi(4f), 0, dpi(10f))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(18f), dpi(4f), dpi(12f), dpi(6f))
         }
-        val importButton = pill("Import PGN from clipboard", false)
-        importButton.contentDescription = "Import a game from the PGN on the clipboard"
-        importButton.setOnClickListener { importFromClipboard() }
-        importRow.addView(importButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(44f)))
-        column.addView(importRow)
+        countText = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.18f)
+        header.addView(countText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val importButton = quietPill("IMPORT PGN", Palette.accent).apply {
+            contentDescription = "Import a game from the PGN on the clipboard"
+            minimumHeight = dpi(40f)
+            setPadding(dpi(10f), dpi(10f), dpi(10f), dpi(10f))
+            setOnClickListener { importFromClipboard() }
+        }
+        header.addView(importButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(40f)))
+        column.addView(header)
 
         val scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
@@ -66,13 +86,13 @@ class LibraryActivity : Activity() {
         }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dpi(24f))
+            setPadding(dpi(16f), 0, dpi(16f), dpi(28f))
         }
         scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(screenRoot(column))
-        Motion.enter(this, 20L, 60L, 14f, top, importRow)
+        Motion.enter(this, 20L, 60L, 14f, top, header)
         refresh()
     }
 
@@ -141,82 +161,116 @@ class LibraryActivity : Activity() {
 
     private fun refresh() {
         list.removeAllViews()
+        entryRows.clear()
+        entryMarks.clear()
         val games = store.library()
+        countText.text = when {
+            games.isEmpty() -> "NO GAMES"
+            games.size == 1 -> "1 GAME"
+            else -> "${games.size} GAMES"
+        }
 
         if (games.isEmpty()) {
-            list.addView(
-                label(
-                    "No saved games yet.\nEvery game you finish, and every game you leave half played, is kept here on the device.",
-                    11f,
-                    Palette.textDim,
-                    "sans-serif",
-                    0.01f
-                ).apply {
-                    setLineSpacing(dpi(3f).toFloat(), 1f)
-                    setPadding(0, dpi(24f), 0, 0)
-                }
+            val empty = emptyState(
+                R.drawable.ic_save,
+                "No saved games yet",
+                "Every game you finish, and every game you leave half played, is kept here on the device."
             )
+            entryRows.add(empty)
+            list.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             animateListIfFirstTime()
             return
         }
 
-        for (g in games) {
-            list.addView(card(g), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-                it.topMargin = dpi(6f)
-                it.bottomMargin = dpi(6f)
-            })
+        for ((i, g) in games.withIndex()) {
+            val mark = resultMark(g)
+            val row = gameRow(g, mark)
+            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            entryRows.add(row)
+            entryMarks.add(mark)
+            if (i < games.lastIndex) {
+                list.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+            }
         }
         animateListIfFirstTime()
     }
 
-    /** The rows cascade in the first time the screen opens; later refreshes stay still. */
+    /** The rows and their result marks cascade in the first time the screen opens. */
     private fun animateListIfFirstTime() {
         if (entered) return
         entered = true
-        val views = ArrayList<View>()
-        for (i in 0 until list.childCount) views.add(list.getChildAt(i))
-        if (views.isNotEmpty()) Motion.enter(this, 80L, 45L, 14f, *views.toTypedArray())
+        if (entryRows.isEmpty()) return
+        Motion.enter(this, 70L, 45L, 14f, *entryRows.toTypedArray())
+        for ((i, mark) in entryMarks.withIndex()) {
+            Motion.pop(mark, (130L + i * 45L).coerceAtMost(420L))
+        }
     }
 
-    private fun card(g: ArchivedGame): View {
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpi(18f), dpi(14f), dpi(18f), dpi(14f))
-            background = rounded(Palette.card, 20f, if (g.resumable) Color.argb(70, 242, 178, 74) else Color.argb(22, 255, 255, 255), 1f)
+    /** The animated result mark: a small tinted badge that says how the game ended. */
+    private fun resultMark(g: ArchivedGame): TextView {
+        val color = when {
+            g.resumable -> Palette.accent
+            g.result == "1-0" || g.result == "0-1" -> Palette.mint
+            else -> Palette.textDim
+        }
+        val symbol = when {
+            g.resumable -> "···"
+            g.result == "1-0" -> "1–0"
+            g.result == "0-1" -> "0–1"
+            g.result == "1/2-1/2" -> "½–½"
+            else -> "·"
+        }
+        val r = Color.red(color)
+        val gr = Color.green(color)
+        val b = Color.blue(color)
+        return label(symbol, if (g.resumable) 15f else 12.5f, color, "sans-serif-black", 0.02f).apply {
+            gravity = Gravity.CENTER
+            background = rounded(
+                Color.argb(30, r, gr, b),
+                15f,
+                Color.argb(120, r, gr, b),
+                1f
+            )
+        }
+    }
+
+    private fun gameRow(g: ArchivedGame, mark: TextView): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(2f), dpi(14f), dpi(2f), dpi(14f))
             isClickable = true
+            isFocusable = true
             contentDescription = "Open ${g.title} in review"
             setOnClickListener { startActivity(ReviewActivity.intent(this@LibraryActivity, g.moves)) }
         }
-        Motion.press(c)
+        Motion.press(row)
+        row.addView(mark, LinearLayout.LayoutParams(dpi(46f), dpi(46f)))
 
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(title(g.title, 15f, Palette.text, 0.01f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(
-            label(
-                if (g.resumable) "IN PROGRESS" else g.result,
-                9f,
-                if (g.resumable) Palette.accent else Palette.mint,
-                "sans-serif-medium",
-                0.14f
-            )
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(
+            title(g.title, 15.5f, Palette.text, 0.02f).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
         )
-        c.addView(top)
-
         val moves = g.moves.size
         val meta = StringBuilder()
         meta.append(if (g.isAi) "vs ${g.difficulty} engine" else "Two players")
         meta.append(" · ").append(moves).append(if (moves == 1) " move" else " moves")
         if (!g.resumable) meta.append(" · ").append(g.detail)
-        c.addView(
-            label(meta.toString(), 10f, Palette.textDim, "sans-serif", 0.01f).apply {
-                setPadding(0, dpi(6f), 0, 0)
+        texts.addView(
+            label(meta.toString(), 10.5f, Palette.textDim, "sans-serif", 0.01f).apply {
+                setPadding(0, dpi(4f), 0, 0)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
             }
         )
         if (g.resumable && g.whiteMs >= 0L && g.blackMs >= 0L) {
-            c.addView(
+            texts.addView(
                 label(
                     "Clock  White ${formatClockMs(g.whiteMs)} · Black ${formatClockMs(g.blackMs)}",
-                    10f,
+                    10.5f,
                     Palette.accent,
                     "sans-serif-medium",
                     0.02f
@@ -225,44 +279,66 @@ class LibraryActivity : Activity() {
                 }
             )
         }
-        c.addView(
+        texts.addView(
             label(dateText(g.savedAt), 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
-                setPadding(0, dpi(4f), 0, 0)
+                setPadding(0, dpi(5f), 0, 0)
             }
         )
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
+            it.leftMargin = dpi(14f)
+            it.rightMargin = dpi(6f)
+        })
 
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dpi(12f), 0, 0)
+        val menuButton = TextView(this).apply {
+            text = "⋯"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            includeFontPadding = false
+            setTextColor(Palette.textDim)
+            gravity = Gravity.CENTER
+            background = rounded(Color.argb(18, 255, 255, 255), 20f, Color.argb(24, 255, 255, 255), 1f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Actions for ${g.title}"
+            setOnClickListener { showMenu(this, g) }
         }
-        val review = pill("Review", false)
-        review.setOnClickListener {
-            startActivity(ReviewActivity.intent(this, g.moves))
-        }
-        buttons.addView(review, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
+        Motion.press(menuButton)
+        row.addView(menuButton, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
+        return row
+    }
 
-        if (g.resumable) {
-            val resume = pill("Resume", true)
-            resume.setOnClickListener {
-                val intent = Intent(this, GameActivity::class.java).apply {
-                    putExtra(GameActivity.EXTRA_RESUME_ID, g.id)
+    /** One clean menu with every action of a game: review, resume, share or delete. */
+    private fun showMenu(anchor: View, g: ArchivedGame) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Review")
+        if (g.resumable) menu.menu.add("Resume")
+        menu.menu.add("Share PGN")
+        menu.menu.add("Delete")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.title.toString()) {
+                "Review" -> {
+                    startActivity(ReviewActivity.intent(this, g.moves))
+                    true
                 }
-                startActivity(intent)
+                "Resume" -> {
+                    val intent = Intent(this, GameActivity::class.java).apply {
+                        putExtra(GameActivity.EXTRA_RESUME_ID, g.id)
+                    }
+                    startActivity(intent)
+                    true
+                }
+                "Share PGN" -> {
+                    shareGame(g)
+                    true
+                }
+                "Delete" -> {
+                    confirmDelete(g)
+                    true
+                }
+                else -> false
             }
-            buttons.addView(resume, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
         }
-
-        val share = pill("Share", false)
-        share.contentDescription = "Share the PGN of ${g.title}"
-        share.setOnClickListener { shareGame(g) }
-        buttons.addView(share, LinearLayout.LayoutParams(0, dpi(40f), 1f).also { it.rightMargin = dpi(6f) })
-
-        val delete = pill("Delete", false)
-        delete.setOnClickListener { confirmDelete(g) }
-        buttons.addView(delete, LinearLayout.LayoutParams(0, dpi(40f), 0.8f))
-        c.addView(buttons)
-
-        return c
+        menu.show()
     }
 
     /**

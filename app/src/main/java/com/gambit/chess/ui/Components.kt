@@ -27,6 +27,59 @@ fun Context.pill(caption: String, filled: Boolean, accent: Int = Palette.accent)
     Motion.press(this)
 }
 
+/** A borderless text action for quiet secondary controls. */
+fun Context.quietPill(caption: String, color: Int = Palette.textDim): TextView = TextView(this).apply {
+    text = caption
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    letterSpacing = 0.10f
+    gravity = Gravity.CENTER
+    setTextColor(color)
+    includeFontPadding = false
+    isClickable = true
+    Motion.press(this)
+}
+
+/** A one pixel hairline that keeps a calm list readable without boxes. */
+fun Context.hairline(): View = View(this).apply {
+    setBackgroundColor(Color.argb(28, 255, 255, 255))
+}
+
+/**
+ * The quiet centered message a screen shows when there is nothing in it yet: the same
+ * type, spacing and tone everywhere.
+ */
+fun Context.emptyState(iconRes: Int?, heading: String, body: String): LinearLayout {
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(dpi(26f), dpi(44f), dpi(26f), dpi(32f))
+    }
+    if (iconRes != null) {
+        val icon = iconView(iconRes, Palette.textDim, 38f)
+        box.addView(
+            icon,
+            LinearLayout.LayoutParams(dpi(38f), dpi(38f)).also { it.gravity = Gravity.CENTER_HORIZONTAL }
+        )
+    }
+    box.addView(
+        title(heading, 21f, Palette.text, 0.02f).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dpi(14f), 0, 0)
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    )
+    box.addView(
+        label(body, 11.5f, Palette.textDim, "sans-serif", 0.01f).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(dpi(3f).toFloat(), 1f)
+            setPadding(0, dpi(8f), 0, 0)
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    )
+    return box
+}
+
 /** A small, wide-tracked label that introduces a group of controls. */
 fun Context.sectionLabel(text: String): TextView = label(text, 9f, Palette.textDim, "sans-serif-medium", 0.24f).apply {
     setPadding(0, dpi(14f), 0, dpi(8f))

@@ -29,6 +29,7 @@ import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.PieceStyles
 import com.gambit.chess.ui.dpi
+import com.gambit.chess.ui.hairline
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.rounded
@@ -53,8 +54,8 @@ class SettingsActivity : Activity() {
     private var previewNote: TextView? = null
     private var previewQuality: String = ""
 
-    private val boardRows = ArrayList<View>()
-    private val pieceRows = ArrayList<View>()
+    private val boardDots = ArrayList<View>()
+    private val pieceDots = ArrayList<View>()
 
     private companion object {
         val QUALITY_LABELS = listOf("Auto", "High", "Balanced", "Performance")
@@ -70,12 +71,22 @@ class SettingsActivity : Activity() {
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(12f))
+            setPadding(0, 0, 0, 0)
         }
         val top = topBar("Settings") { finish() }
-        column.addView(top)
+        column.addView(
+            top,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.setMargins(dpi(14f), dpi(6f), dpi(14f), 0)
+            }
+        )
         previewHost = FrameLayout(this)
-        column.addView(previewHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(200f)))
+        column.addView(
+            previewHost,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(180f)).also {
+                it.setMargins(dpi(16f), dpi(2f), dpi(16f), dpi(4f))
+            }
+        )
         showPreview()
 
         val scroll = ScrollView(this).apply {
@@ -84,59 +95,58 @@ class SettingsActivity : Activity() {
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dpi(8f), 0, dpi(20f))
+            setPadding(dpi(16f), dpi(4f), dpi(16f), dpi(24f))
         }
         scroll.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         content.addView(sectionLabel("BOARD"))
-        for (t in BoardThemes.ALL) {
-            val row = boardRow(t)
-            boardRows.add(row)
-            content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(64f)).also {
-                it.topMargin = dpi(5f)
-                it.bottomMargin = dpi(5f)
-            })
+        for ((i, t) in BoardThemes.ALL.withIndex()) {
+            content.addView(paletteRow(t), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(50f)))
+            if (i < BoardThemes.ALL.lastIndex) {
+                content.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+            }
         }
-        content.addView(finishRow("Board finish", store.boardMaterial) { index ->
+        content.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+        content.addView(finishBlock("Board finish", store.boardMaterial) { index ->
             store.boardMaterial = index
             applyStyle()
         })
-
+        content.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
         content.addView(
-            label("Coordinates", 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
-                setPadding(0, dpi(8f), 0, dpi(6f))
-            }
+            switchRow("Coordinates", store.coordinates) { index ->
+                store.coordinates = index == 1
+                applyStyle()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f))
         )
-        val coordinatesRow = ChipRow(this, listOf("Off", "On")) { index ->
-            store.coordinates = index == 1
-            applyStyle()
-        }
-        coordinatesRow.index = if (store.coordinates) 1 else 0
-        content.addView(coordinatesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
 
         content.addView(sectionLabel("PIECES"))
         for (i in PieceStyles.names.indices) {
-            val row = pieceRow(i)
-            pieceRows.add(row)
-            content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(64f)).also {
-                it.topMargin = dpi(5f)
-                it.bottomMargin = dpi(5f)
-            })
+            content.addView(pieceRow(i), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(50f)))
+            if (i < PieceStyles.names.lastIndex) {
+                content.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+            }
         }
-        content.addView(finishRow("Piece finish", store.pieceMaterial) { index ->
+        content.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+        content.addView(finishBlock("Piece finish", store.pieceMaterial) { index ->
             store.pieceMaterial = index
             applyStyle()
         })
 
         content.addView(sectionLabel("GRAPHICS"))
+        content.addView(
+            label("Quality", 12.5f, Palette.text, "sans-serif-medium", 0.02f).apply {
+                setPadding(0, dpi(4f), 0, dpi(8f))
+            }
+        )
         val qualityRow = ChipRow(this, QUALITY_LABELS) { index ->
             store.quality = QUALITY_KEYS[index]
             applyQuality()
         }
         qualityRow.textSize = 10.5f
         qualityRow.index = QUALITY_KEYS.indexOf(store.quality).coerceAtLeast(0)
-        content.addView(qualityRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        content.addView(qualityRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(38f)))
         previewNote = label(previewText(), 10f, Palette.textDim, "sans-serif", 0.01f).apply {
             setPadding(0, dpi(8f), 0, 0)
             setLineSpacing(dpi(2f).toFloat(), 1f)
@@ -144,44 +154,23 @@ class SettingsActivity : Activity() {
         content.addView(previewNote)
 
         content.addView(sectionLabel("SOUND & HAPTICS"))
-        val switches = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val soundBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        soundBox.addView(
-            label("Sound", 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
-                setPadding(0, dpi(8f), 0, dpi(6f))
-            }
+        content.addView(
+            switchRow("Sound", store.sound) { index ->
+                store.sound = index == 1
+                Sounds.enabled = store.sound
+                if (store.sound) Sounds.play(SoundEvent.MOVE)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f))
         )
-        val soundRow = ChipRow(this, listOf("Off", "On")) { index ->
-            store.sound = index == 1
-            Sounds.enabled = store.sound
-            if (store.sound) Sounds.play(SoundEvent.MOVE)
-        }
-        soundRow.index = if (store.sound) 1 else 0
-        soundBox.addView(soundRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
-
-        val vibrationBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        vibrationBox.addView(
-            label("Vibration", 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
-                setPadding(0, dpi(8f), 0, dpi(6f))
-            }
+        content.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
+        content.addView(
+            switchRow("Vibration", store.haptics) { index ->
+                store.haptics = index == 1
+                Haptics.enabled = store.haptics
+                if (store.haptics) Haptics.buzz(window.decorView)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f))
         )
-        val vibrationRow = ChipRow(this, listOf("Off", "On")) { index ->
-            store.haptics = index == 1
-            Haptics.enabled = store.haptics
-            if (store.haptics) Haptics.buzz(window.decorView)
-        }
-        vibrationRow.index = if (store.haptics) 1 else 0
-        vibrationBox.addView(vibrationRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
-
-        switches.addView(soundBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
-            it.rightMargin = dpi(8f)
-        })
-        switches.addView(vibrationBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        content.addView(switches)
         content.addView(
             label(
                 "Move, capture, check, end and puzzle tones, made on the device. Vibration buzzes on a move and a capture.",
@@ -281,18 +270,35 @@ class SettingsActivity : Activity() {
         return view
     }
 
-    private fun finishRow(caption: String, current: Int, onPick: (Int) -> Unit): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(
-            label(caption, 10f, Palette.textDim, "sans-serif-medium", 0.04f).apply {
-                setPadding(0, dpi(8f), 0, dpi(6f))
-            }
-        )
+    private fun finishBlock(caption: String, current: Int, onPick: (Int) -> Unit): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dpi(10f), 0, dpi(8f))
+        }
+        box.addView(label(caption, 12.5f, Palette.text, "sans-serif-medium", 0.02f))
         val row = ChipRow(this, Material.ALL.map { it.title }) { index -> onPick(index) }
         row.textSize = 10.5f
         row.index = current.coerceIn(0, Material.ALL.size - 1)
-        box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(40f)))
+        box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(38f)).also {
+            it.topMargin = dpi(8f)
+        })
         return box
+    }
+
+    private fun switchRow(caption: String, on: Boolean, onPick: (Int) -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        row.addView(
+            label(caption, 13f, Palette.text, "sans-serif-medium", 0.02f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val chips = ChipRow(this, listOf("Off", "On")) { index -> onPick(index) }
+        chips.textSize = 11f
+        chips.index = if (on) 1 else 0
+        row.addView(chips, LinearLayout.LayoutParams(dpi(116f), dpi(36f)))
+        return row
     }
 
     /** Hands the stored choice to the preview and to the 2D piece drawing. */
@@ -324,12 +330,13 @@ class SettingsActivity : Activity() {
         preview3d?.onResume()
     }
 
-    private fun boardRow(theme: BoardTheme): View {
+    private fun paletteRow(theme: BoardTheme): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(10f))
             isClickable = true
+            isFocusable = true
+            contentDescription = theme.name
             setOnClickListener {
                 store.boardTheme = theme.index
                 applyStyle()
@@ -343,15 +350,22 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        swatch.addView(View(this).apply { background = rounded(theme.light, 8f) }, LinearLayout.LayoutParams(dpi(26f), dpi(26f)))
-        swatch.addView(View(this).apply { background = rounded(theme.dark, 8f) }, LinearLayout.LayoutParams(dpi(26f), dpi(26f)).also { it.leftMargin = dpi(3f) })
-        row.addView(swatch, LinearLayout.LayoutParams(dpi(58f), dpi(32f)))
-
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(title(theme.name, 13.5f, Palette.text, 0.01f))
-        texts.addView(label(theme.note, 10f, Palette.textDim, "sans-serif", 0.01f))
-        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dpi(12f) })
-
+        swatch.addView(
+            View(this).apply { background = rounded(theme.light, 7f) },
+            LinearLayout.LayoutParams(dpi(22f), dpi(22f))
+        )
+        swatch.addView(
+            View(this).apply { background = rounded(theme.dark, 7f) },
+            LinearLayout.LayoutParams(dpi(22f), dpi(22f)).also { it.leftMargin = dpi(3f) }
+        )
+        row.addView(swatch, LinearLayout.LayoutParams(dpi(50f), dpi(30f)))
+        row.addView(
+            title(theme.name, 14f, Palette.text, 0.02f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = dpi(12f) }
+        )
+        val dot = View(this)
+        row.addView(dot, LinearLayout.LayoutParams(dpi(18f), dpi(18f)))
+        boardDots.add(dot)
         return row
     }
 
@@ -359,8 +373,9 @@ class SettingsActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(16f), dpi(10f), dpi(16f), dpi(10f))
             isClickable = true
+            isFocusable = true
+            contentDescription = PieceStyles.names[style]
             setOnClickListener {
                 store.pieceStyle = style
                 applyStyle()
@@ -369,34 +384,32 @@ class SettingsActivity : Activity() {
             }
         }
         Motion.press(row)
-
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(title(PieceStyles.names[style], 13.5f, Palette.text, 0.01f))
-        texts.addView(label(PieceStyles.notes[style], 10f, Palette.textDim, "sans-serif", 0.01f))
-        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            title(PieceStyles.names[style], 14f, Palette.text, 0.02f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val dot = View(this)
+        row.addView(dot, LinearLayout.LayoutParams(dpi(18f), dpi(18f)))
+        pieceDots.add(dot)
         return row
     }
 
     private fun paintSelection() {
         val board = store.boardTheme
-        for (i in boardRows.indices) {
+        for (i in boardDots.indices) {
             val selected = BoardThemes.ALL[i].index == board
-            boardRows[i].background = rounded(
-                if (selected) Palette.cardHi else Palette.card,
-                18f,
-                if (selected) Palette.accent else Color.argb(20, 255, 255, 255),
-                1f
-            )
+            boardDots[i].background = dotBackground(selected)
         }
         val style = store.pieceStyle
-        for (i in pieceRows.indices) {
+        for (i in pieceDots.indices) {
             val selected = i == style
-            pieceRows[i].background = rounded(
-                if (selected) Palette.cardHi else Palette.card,
-                18f,
-                if (selected) Palette.accent else Color.argb(20, 255, 255, 255),
-                1f
-            )
+            pieceDots[i].background = dotBackground(selected)
         }
+    }
+
+    private fun dotBackground(selected: Boolean) = if (selected) {
+        rounded(Palette.accent, 9f, Color.argb(90, 242, 178, 74), 2f)
+    } else {
+        rounded(Color.argb(0, 0, 0, 0), 9f, Color.argb(90, 132, 150, 168), 1.5f)
     }
 }
