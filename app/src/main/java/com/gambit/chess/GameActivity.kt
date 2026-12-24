@@ -35,6 +35,7 @@ import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.Engine
 import com.gambit.chess.game.GameClock
 import com.gambit.chess.game.GameState
+import com.gambit.chess.game.GameSummary
 import com.gambit.chess.game.KNIGHT
 import com.gambit.chess.game.Mv
 import com.gambit.chess.game.PAWN
@@ -46,6 +47,7 @@ import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.colorOf
 import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.game.san
+import com.gambit.chess.game.summarizeGame
 import com.gambit.chess.game.typeOf
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
@@ -107,6 +109,10 @@ class GameActivity : Activity() {
     private var clock: GameClock? = null
     private var countdownBucket = -1
     private var countdownColor = -1
+    private val moveThinkMs = ArrayList<Long>()
+    private var thinkStart = 0L
+    private var thinkPausedAt = 0L
+    private var uiActive = true
     private var topColor = BLACK
     private var bottomColor = WHITE
 
@@ -153,6 +159,7 @@ class GameActivity : Activity() {
     private lateinit var overlayTitle: TextView
     private lateinit var overlayDetail: TextView
     private lateinit var overlayNote: TextView
+    private lateinit var overlaySummary: LinearLayout
     private lateinit var overlayReview: TextView
 
     private val handler = Handler(Looper.getMainLooper())
@@ -211,13 +218,16 @@ class GameActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        uiActive = true
         Sounds.enabled = store.sound
         Haptics.enabled = store.haptics
         rebuildBoardForQuality()
         applyBoardStyle()
         board.refresh()
         board3d?.onResume()
-        if (!paused && !thinking && !gameOver) clock?.resume(SystemClock.uptimeMillis())
+        val now = SystemClock.uptimeMillis()
+        if (!paused && !thinking && !gameOver) clock?.resume(now)
+        if (!paused && !gameOver) resumeThink(now)
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         refreshUi()
@@ -227,6 +237,8 @@ class GameActivity : Activity() {
         board3d?.onPause()
         super.onPause()
         handler.removeCallbacks(ticker)
+        uiActive = false
+        pauseThink()
         clock?.pause(SystemClock.uptimeMillis())
         if (!gameOver) persist(false)
     }
@@ -237,6 +249,33 @@ class GameActivity : Activity() {
         engineExecutor.shutdownNow()
         handler.removeCallbacks(ticker)
         super.onDestroy()
+    }
+
+    /** Starts timing the side that is about to move, unless the screen is paused. */
+    private fun beginThinkTurn(now: Long = SystemClock.uptimeMillis()) {
+        thinkStart = now
+        thinkPausedAt = if (paused || gameOver || !uiActive) now else 0L
+    }
+
+    private fun pauseThink(now: Long = SystemClock.uptimeMillis()) {
+        if (thinkStart != 0L && thinkPausedAt == 0L) thinkPausedAt = now
+    }
+
+    private fun resumeThink(now: Long = SystemClock.uptimeMillis()) {
+        if (thinkStart != 0L && thinkPausedAt != 0L) {
+            thinkStart += now - thinkPausedAt
+            thinkPausedAt = 0L
+        }
+    }
+
+    /** Ends the current turn timer and returns how long it ran, pauses excluded. */
+    private fun takeThinkMs(now: Long = SystemClock.uptimeMillis()): Long {
+        val start = thinkStart
+        if (start == 0L) return 0L
+        val end = if (thinkPausedAt != 0L) thinkPausedAt else now
+        thinkStart = 0L
+        thinkPausedAt = 0L
+        return (end - start).coerceAtLeast(0L)
     }
 
     // ---------------------------------------------------------------- layout
@@ -536,12 +575,24 @@ class GameActivity : Activity() {
         }
         overlayNote = label("", 10.5f, Palette.textDim, "sans-serif", 0.02f).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dpi(10f), 0, dpi(20f))
+            setPadding(0, dpi(10f), 0, dpi(12f))
+        }
+        overlaySummary = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = rounded(Color.argb(120, 8, 11, 17), 14f, Color.argb(24, 255, 255, 255), 1f)
+            setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(9f))
         }
 
         card.addView(overlayTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(overlayDetail, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(overlayNote, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        card.addView(
+            overlaySummary,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.bottomMargin = dpi(14f)
+            }
+        )
 
         val rematchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val rematch = pill("Rematch", true)
@@ -761,6 +812,7 @@ class GameActivity : Activity() {
         game.setupStart()
         sanHistory.clear()
         moveHistory.clear()
+        moveThinkMs.clear()
         keyHistory.clear()
         keyHistory.add(game.positionKey())
         thinking = false
@@ -785,6 +837,7 @@ class GameActivity : Activity() {
         clock = if (control.timed) GameClock(control, game.side).also { it.start(SystemClock.uptimeMillis()) } else null
 
         refreshUi()
+        beginThinkTurn()
         maybeStartEngine()
     }
 
@@ -805,10 +858,14 @@ class GameActivity : Activity() {
         if (!paused) {
             if (thinking) return
             paused = true
-            clock?.pause(SystemClock.uptimeMillis())
+            val now = SystemClock.uptimeMillis()
+            pauseThink(now)
+            clock?.pause(now)
         } else {
             paused = false
-            clock?.resume(SystemClock.uptimeMillis())
+            val now = SystemClock.uptimeMillis()
+            clock?.resume(now)
+            resumeThink(now)
         }
         refreshUi()
         Motion.pulse(pauseButton)
@@ -823,13 +880,14 @@ class GameActivity : Activity() {
     }
 
     private fun applyMove(move: Int) {
+        val mover = game.side
+        moveThinkMs.add(takeThinkMs())
         val notation = san(game, move)
         board.clearHint()
 
         val capture = game.board[Mv.to(move)] != EMPTY || Mv.flag(move) == Mv.EN_PASSANT
         Haptics.play(boardHost, capture)
 
-        val mover = game.side
         game.makeMove(move)
         moveHistory.add(move)
         sanHistory.add(notation)
@@ -847,6 +905,7 @@ class GameActivity : Activity() {
                 capture -> Sounds.play(SoundEvent.CAPTURE)
                 else -> Sounds.play(SoundEvent.MOVE)
             }
+            beginThinkTurn()
             maybeStartEngine()
         }
         refreshUi()
@@ -939,9 +998,12 @@ class GameActivity : Activity() {
             else -> "*"
         }
         clock?.pause(SystemClock.uptimeMillis())
+        val pendingThink = takeThinkMs()
+        val summary = summarizeGame(moveHistory, moveThinkMs, control.timed, game.side, pendingThink)
         overlayTitle.text = title
         overlayDetail.text = detail.uppercase()
         overlayNote.text = noteFor(title, detail)
+        fillSummary(summary)
         overlayReview.visibility = if (moveHistory.isEmpty()) View.GONE else View.VISIBLE
         showResult()
 
@@ -959,6 +1021,83 @@ class GameActivity : Activity() {
             title == "Draw" || title == "Stalemate" -> "$moves $plural played · $detail"
             else -> "$moves $plural played"
         }
+    }
+
+    /** Fills the compact summary panel inside the result card from the finished game. */
+    private fun fillSummary(summary: GameSummary) {
+        overlaySummary.removeAllViews()
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        grid.addView(
+            summaryStat("MOVES", summary.moves.toString()),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        grid.addView(
+            summaryStat("CAPTURES", summary.captures.toString()),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        overlaySummary.addView(
+            grid,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        val divider = View(this).apply { setBackgroundColor(Color.argb(22, 255, 255, 255)) }
+        overlaySummary.addView(
+            divider,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)).also {
+                it.topMargin = dpi(8f)
+                it.bottomMargin = dpi(3f)
+            }
+        )
+        overlaySummary.addView(
+            summaryRow("CHECKS", "White ${summary.whiteChecks} · Black ${summary.blackChecks}"),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        if (summary.timed) {
+            overlaySummary.addView(
+                summaryRow(
+                    "LONGEST THINK",
+                    "White ${formatClockMs(summary.whiteLongestThinkMs)} · Black ${formatClockMs(summary.blackLongestThinkMs)}"
+                ),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            overlaySummary.addView(
+                summaryRow(
+                    "TIME USED",
+                    "White ${formatClockMs(summary.whiteTimeUsedMs)} · Black ${formatClockMs(summary.blackTimeUsedMs)}"
+                ),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+        }
+        overlaySummary.visibility = View.VISIBLE
+    }
+
+    private fun summaryStat(caption: String, value: String): View {
+        val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cell.addView(label(caption, 8f, Palette.textDim, "sans-serif-medium", 0.18f))
+        cell.addView(
+            title(value, 18f, Palette.text, 0.02f).apply {
+                setPadding(0, dpi(1f), 0, 0)
+            }
+        )
+        return cell
+    }
+
+    private fun summaryRow(caption: String, value: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(4f), 0, 0)
+        }
+        row.addView(
+            label(caption, 8.5f, Palette.textDim, "sans-serif-medium", 0.16f),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(
+            label(value, 11f, Palette.text, "sans-serif-medium", 0.01f).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        return row
     }
 
     /** Resign asks first: the button opens this confirmation instead of ending the game. */
@@ -1012,7 +1151,14 @@ class GameActivity : Activity() {
             val last = moveHistory[moveHistory.size - 1]
             board.setLastMove(Mv.from(last), Mv.to(last))
         }
+        while (moveThinkMs.size > moveHistory.size) {
+            moveThinkMs.removeAt(moveThinkMs.size - 1)
+        }
+        while (moveThinkMs.size < moveHistory.size) {
+            moveThinkMs.add(0L)
+        }
         clock?.resume(SystemClock.uptimeMillis())
+        beginThinkTurn()
         refreshUi()
     }
 
@@ -1297,6 +1443,7 @@ class GameActivity : Activity() {
         game.setupStart()
         sanHistory.clear()
         moveHistory.clear()
+        moveThinkMs.clear()
         keyHistory.clear()
         keyHistory.add(game.positionKey())
         for (m in archived.moves) {
@@ -1304,6 +1451,7 @@ class GameActivity : Activity() {
             val notation = san(game, m)
             game.makeMove(m)
             moveHistory.add(m)
+            moveThinkMs.add(0L)
             sanHistory.add(notation)
             keyHistory.add(game.positionKey())
         }
@@ -1331,6 +1479,7 @@ class GameActivity : Activity() {
                 it.start(SystemClock.uptimeMillis())
             }
         } else null
+        beginThinkTurn()
     }
 
     private fun openReview() {

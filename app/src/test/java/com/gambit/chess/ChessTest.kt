@@ -33,6 +33,7 @@ import com.gambit.chess.game.Verdict
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.game.san
+import com.gambit.chess.game.summarizeGame
 import com.gambit.chess.gl.BoardGeometry
 import com.gambit.chess.gl.FrameBudget
 import com.gambit.chess.gl.MeshData
@@ -1357,6 +1358,58 @@ class HapticsTest {
         } finally {
             Haptics.enabled = true
         }
+    }
+}
+
+class GameSummaryTest {
+
+    private fun line(vararg moves: String): List<Int> {
+        val state = GameState()
+        val out = ArrayList<Int>()
+        for (text in moves) {
+            val m = Pgn.findMove(state, text) ?: error("illegal test move $text")
+            state.makeMove(m)
+            out.add(m)
+        }
+        return out
+    }
+
+    @Test
+    fun theSummaryCountsTheGameAndTheThinkingTime() {
+        val moves = line("e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#")
+        val think = listOf(1200L, 800L, 2400L, 300L, 500L, 900L, 700L)
+        val summary = summarizeGame(moves, think, timed = true)
+
+        assertEquals(7, summary.moves)
+        assertEquals(1, summary.captures)
+        assertEquals(1, summary.whiteChecks)
+        assertEquals(0, summary.blackChecks)
+        assertTrue(summary.timed)
+        assertEquals(2400L, summary.whiteLongestThinkMs)
+        assertEquals(900L, summary.blackLongestThinkMs)
+        assertEquals(1200L + 2400L + 500L + 700L, summary.whiteTimeUsedMs)
+        assertEquals(800L + 300L + 900L, summary.blackTimeUsedMs)
+
+        val flagged = summarizeGame(moves, think, timed = true, pendingThinkColor = WHITE, pendingThinkMs = 3500L)
+        assertEquals(1200L + 2400L + 500L + 700L + 3500L, flagged.whiteTimeUsedMs)
+        assertEquals(3500L, flagged.whiteLongestThinkMs)
+        assertEquals(800L + 300L + 900L, flagged.blackTimeUsedMs)
+    }
+
+    @Test
+    fun checksByBlackAreCountedAndAnUntimedGameHidesTheClockStats() {
+        val moves = line("f3", "e5", "g4", "Qh4#")
+        val summary = summarizeGame(moves, listOf(100L, 200L, 300L, 400L), timed = false)
+
+        assertEquals(4, summary.moves)
+        assertEquals(0, summary.captures)
+        assertEquals(0, summary.whiteChecks)
+        assertEquals(1, summary.blackChecks)
+        assertFalse(summary.timed)
+        assertEquals(0L, summary.whiteLongestThinkMs)
+        assertEquals(0L, summary.blackLongestThinkMs)
+        assertEquals(0L, summary.whiteTimeUsedMs)
+        assertEquals(0L, summary.blackTimeUsedMs)
     }
 }
 
