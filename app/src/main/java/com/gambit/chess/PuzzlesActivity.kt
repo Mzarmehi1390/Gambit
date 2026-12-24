@@ -77,6 +77,7 @@ class PuzzlesActivity : Activity() {
     private var generation = 0
     private var lastMove = -1
     private var archiveDay = -1L
+    private var flipped = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,6 +194,10 @@ class PuzzlesActivity : Activity() {
         }
         hintButton = quietPill("HINT", Palette.textDim)
         hintButton.setOnClickListener { showHint() }
+        val flipButton = quietPill("FLIP", Palette.textDim).apply {
+            contentDescription = "Flip board"
+            setOnClickListener { toggleFlip(it) }
+        }
         val retry = quietPill("RETRY", Palette.textDim)
         retry.setOnClickListener { load(index, daily) }
         val next = pill("ANOTHER", true).apply {
@@ -206,6 +211,10 @@ class PuzzlesActivity : Activity() {
         }
         buttons.addView(
             hintButton,
+            LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(4f) }
+        )
+        buttons.addView(
+            flipButton,
             LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(4f) }
         )
         buttons.addView(
@@ -232,6 +241,14 @@ class PuzzlesActivity : Activity() {
     private fun statChip(): TextView = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
         setPadding(dpi(10f), dpi(5f), dpi(10f), dpi(5f))
         background = rounded(Palette.card, 10f, Color.argb(26, 255, 255, 255), 1f)
+    }
+
+    /** Flips the board so the puzzle can be read from the other side. */
+    private fun toggleFlip(button: View) {
+        flipped = !flipped
+        board.flipped = flipped
+        board.refresh()
+        Motion.pulse(button)
     }
 
     /** The cube button: the same 2D/3D choice the game screen uses, kept in the store. */
@@ -315,6 +332,7 @@ class PuzzlesActivity : Activity() {
     /** Replays the puzzle position onto whichever board is showing. */
     private fun rebindBoard() {
         board.state = state
+        board.flipped = flipped
         board.interactive = !solved && !checking
         if (lastMove >= 0) {
             board.setLastMove(Mv.from(lastMove), Mv.to(lastMove))

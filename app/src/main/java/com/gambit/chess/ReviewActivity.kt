@@ -86,6 +86,7 @@ class ReviewActivity : Activity() {
     private var cancelled = false
     private var markMode = false
     private var bestMode = false
+    private var flipped = false
     private val marksByPly = HashMap<Int, BoardMarks>()
     private val bestComputed = HashMap<Int, Int>()
     private val bestPending = HashSet<Int>()
@@ -233,21 +234,25 @@ class ReviewActivity : Activity() {
             contentDescription = "Show the engine's best move"
             setOnClickListener { toggleBest() }
         }
+        val flipButton = IconButton(this, R.drawable.ic_flip, Palette.text)
+        flipButton.contentDescription = "Flip board"
+        flipButton.setOnClickListener { toggleFlip(flipButton) }
         plyText = label("", 11f, Palette.textDim, "monospace", 0.06f).apply { gravity = Gravity.CENTER }
         nav.addView(prev, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         nav.addView(plyText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         nav.addView(
             markButton,
-            LinearLayout.LayoutParams(dpi(76f), dpi(38f)).also {
+            LinearLayout.LayoutParams(dpi(64f), dpi(38f)).also {
                 it.rightMargin = dpi(6f)
             }
         )
         nav.addView(
             bestButton,
-            LinearLayout.LayoutParams(dpi(76f), dpi(38f)).also {
+            LinearLayout.LayoutParams(dpi(64f), dpi(38f)).also {
                 it.rightMargin = dpi(6f)
             }
         )
+        nav.addView(flipButton, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         nav.addView(next, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         contentBox.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         navRow = nav
@@ -256,6 +261,14 @@ class ReviewActivity : Activity() {
         Motion.enter(this, 30L, 60L, 14f, top, progressBox)
         applyBoard()
         startReview()
+    }
+
+    /** Flips the board so the position can be read from the other side. */
+    private fun toggleFlip(button: View) {
+        flipped = !flipped
+        board.flipped = flipped
+        board.refresh()
+        Motion.pulse(button)
     }
 
     /** The cube button: the same 2D/3D choice the game screen uses, kept in the store. */
@@ -290,6 +303,7 @@ class ReviewActivity : Activity() {
             applyMarkMode()
             pushMarks()
             board.interactive = false
+            board.flipped = flipped
             if (review != null) showPly(ply) else board.refresh()
             if (board2d.visibility == View.VISIBLE) {
                 if (board2d.alpha <= 0f) {
@@ -319,6 +333,7 @@ class ReviewActivity : Activity() {
             applyMarkMode()
             pushMarks()
             board.interactive = false
+            board.flipped = flipped
             if (review != null) showPly(ply) else board.refresh()
             if (crossFade) {
                 Motion.fade(board2d, 1f) {
