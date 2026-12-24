@@ -19,7 +19,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install mesh tools
-        run: pip install numpy trimesh fast-simplification pillow
+        run: pip install numpy trimesh pillow
 
       - name: Convert the Staunton knight
         run: |
@@ -28,7 +28,6 @@ jobs:
           from pathlib import Path
           import numpy as np
           import trimesh
-          import fast_simplification
           from PIL import Image, ImageDraw
 
           out = Path("app/src/main/resources/knight.bin")
@@ -81,16 +80,9 @@ jobs:
                   draw.polygon(pts2, fill=(c, int(c * 0.88), int(c * 0.68)))
               img.save(name)
 
-          render_mesh(source.vertices, source.faces, "source-side.png")
-
-          points = source.vertices.astype(np.float32)
+          points = source.vertices.astype(np.float64)
           faces = source.faces.astype(np.int32)
-          if len(faces) > 6000:
-              reduction = 1.0 - 6000.0 / len(faces)
-              points, faces = fast_simplification.simplify(points, faces, reduction)
-              points = np.asarray(points, dtype=np.float64)
-              faces = np.asarray(faces, dtype=np.int32)
-          info.append(f"simplified vertices={len(points)} faces={len(faces)}")
+          info.append(f"converted vertices={len(points)} faces={len(faces)}")
 
           x = points[:, 0].copy()
           y = points[:, 1].copy()
@@ -105,9 +97,10 @@ jobs:
 
           height = 0.83
           scale = height / max(y.max(), 1e-9)
-          x *= scale
+          width = 1.45
+          x *= scale * width
           y *= scale
-          z *= scale
+          z *= scale * width
 
           max_h = float(max(np.abs(x).max(), np.abs(z).max()))
           if max_h > 0.46:
@@ -118,27 +111,36 @@ jobs:
           info.append(f"final max horizontal radius={max_h:.3f}")
 
           verts = np.column_stack([x, y, z])
-          mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
-          trimesh.repair.fix_normals(mesh)
-          if mesh.volume < 0:
-              mesh.faces = mesh.faces[:, ::-1]
-              mesh._cache.clear()
+          tri = verts[faces]
 
-          verts = np.asarray(mesh.vertices, dtype=np.float64)
-          faces = np.asarray(mesh.faces, dtype=np.int32)
-          normals = np.asarray(mesh.vertex_normals, dtype=np.float64)
-          lengths = np.linalg.norm(normals, axis=1, keepdims=True)
-          normals = normals / np.maximum(lengths, 1e-9)
-          info.append(f"final vertices={len(verts)} faces={len(faces)}")
+          def face_normals():
+              return np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]).astype(np.float64)
+
+          fn = face_normals()
+          volume = np.sum(np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2]))) / 6.0
+          if volume < 0:
+              faces = faces[:, ::-1]
+              tri = verts[faces]
+              fn = face_normals()
+              info.append("flipped face winding for outward normals")
+          vn = np.zeros_like(verts)
+          for k in range(3):
+              np.add.at(vn, faces[:, k], fn)
+          lengths = np.linalg.norm(vn, axis=1, keepdims=True)
+          zero = int((lengths[:, 0] < 1e-9).sum())
+          vn = vn / np.maximum(lengths, 1e-9)
+          if zero:
+              vn[lengths[:, 0] < 1e-9] = np.array([0.0, 1.0, 0.0])
+          info.append(f"final vertices={len(verts)} faces={len(faces)} zero_normals={zero}")
           info.append(f"final bounds={verts.min(axis=0).tolist()} .. {verts.max(axis=0).tolist()}")
           assert len(verts) < 65536
-          assert np.isfinite(verts).all() and np.isfinite(normals).all()
+          assert np.isfinite(verts).all() and np.isfinite(vn).all()
 
           out.parent.mkdir(parents=True, exist_ok=True)
           with out.open("wb") as f:
               f.write(b"GKN1")
               f.write(struct.pack(">ii", len(verts), len(faces) * 3))
-              for v, n in zip(verts, normals):
+              for v, n in zip(verts, vn):
                   f.write(struct.pack(">6f", *v, *n))
               for face in faces.reshape(-1):
                   f.write(struct.pack(">H", int(face)))
@@ -159,10 +161,10 @@ jobs:
           git config user.name "Gambit CI"
           git config user.email "gambit-ci@users.noreply.github.com"
           git add app/src/main/resources/knight.bin knight-side.png knight-info.txt
-          git rm -f --ignore-unmatch knight-front.png source-front.png >/dev/null 2>&1 || true
+          git rm -f --ignore-unmatch knight-front.png source-front.png source-side.png >/dev/null 2>&1 || true
           if git diff --cached --quiet; then
             echo "nothing to commit"
           else
-            git commit -m "Use the welded open-source Staunton knight mesh"
+            git commit -m "Use the full-detail open-source Staunton knight mesh"
             git push origin HEAD:main
           fi
