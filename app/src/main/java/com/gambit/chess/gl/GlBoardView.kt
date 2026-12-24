@@ -852,6 +852,11 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var uBase = 0
     private var uLightDir = 0
     private var uLightColor = 0
+    private var uFillDir = 0
+    private var uFillColor = 0
+    private var uRimColor = 0
+    private var uRim = 0
+    private var uFloorY = 0
     private var uAmbient = 0
     private var uEye = 0
     private var uSpecular = 0
@@ -869,6 +874,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var discMesh: GlMesh? = null
     private var ringMesh: GlMesh? = null
     private var shadowMesh: GlMesh? = null
+    private var floorMesh: GlMesh? = null
 
     /** Offscreen target, used when the profile renders above or below the screen size. */
     private var fboId = 0
@@ -911,6 +917,11 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         uBase = GLES20.glGetUniformLocation(program, "uBase")
         uLightDir = GLES20.glGetUniformLocation(program, "uLightDir")
         uLightColor = GLES20.glGetUniformLocation(program, "uLightColor")
+        uFillDir = GLES20.glGetUniformLocation(program, "uFillDir")
+        uFillColor = GLES20.glGetUniformLocation(program, "uFillColor")
+        uRimColor = GLES20.glGetUniformLocation(program, "uRimColor")
+        uRim = GLES20.glGetUniformLocation(program, "uRim")
+        uFloorY = GLES20.glGetUniformLocation(program, "uFloorY")
         uAmbient = GLES20.glGetUniformLocation(program, "uAmbient")
         uEye = GLES20.glGetUniformLocation(program, "uEye")
         uSpecular = GLES20.glGetUniformLocation(program, "uSpecular")
@@ -929,6 +940,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         discMesh = GlMesh(BoardGeometry.disc(0.145f, MARK_COLOR))
         ringMesh = GlMesh(BoardGeometry.ring(0.335f, 0.405f, RING_COLOR))
         shadowMesh = GlMesh(BoardGeometry.disc(0.5f, 0xFF000000.toInt()))
+        floorMesh = GlMesh(BoardGeometry.floor(0xFFFFFFFF.toInt()))
         for (type in 1..6) pieceMeshes[type] = GlMesh(Pieces.build(type))
 
         blitProgram = GlProgram.build(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
@@ -955,6 +967,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         discMesh = null
         ringMesh = null
         shadowMesh = null
+        floorMesh = null
         blitQuad = null
         for (i in pieceMeshes.indices) pieceMeshes[i] = null
         builtVersion = -1
@@ -1126,9 +1139,15 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         GLES20.glEnableVertexAttribArray(aNormal)
         GLES20.glEnableVertexAttribArray(aColor)
         GLES20.glUniformMatrix4fv(uViewProj, 1, false, viewProjection, 0)
-        GLES20.glUniform3f(uLightDir, 0.45f, 0.82f, 0.36f)
-        GLES20.glUniform3f(uLightColor, 1.0f, 0.97f, 0.92f)
-        GLES20.glUniform3f(uAmbient, 0.30f, 0.32f, 0.36f)
+        // Studio lighting: a warm key from the upper right, a cool fill from the left
+        // and a cool rim that outlines the pieces against the dark room.
+        GLES20.glUniform3f(uLightDir, 0.42f, 0.80f, 0.42f)
+        GLES20.glUniform3f(uLightColor, 1.05f, 0.95f, 0.82f)
+        GLES20.glUniform3f(uFillDir, -0.55f, 0.38f, -0.74f)
+        GLES20.glUniform3f(uFillColor, 0.32f, 0.43f, 0.58f)
+        GLES20.glUniform3f(uAmbient, 0.24f, 0.26f, 0.30f)
+        GLES20.glUniform3f(uRimColor, 0.80f, 0.90f, 1.00f)
+        GLES20.glUniform1f(uFloorY, BoardGeometry.FLOOR_Y)
         GLES20.glUniform3f(uEye, eye[0], eye[1], eye[2])
 
         if (snapshot.version != builtVersion) {
@@ -1153,23 +1172,72 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             fade = ((elapsed - GlBoardView.MOVE_MS).toFloat() / GlBoardView.FADE_MS).coerceIn(0f, 1f)
         }
         val dragPiece = view.drag
+        val shadows = view.quality.shadows
+
+        // The studio floor and the faint mirrored board beneath it, only on the profiles
+        // that can afford the extra passes.
+        if (shadows > 0) {
+            GLES20.glDepthMask(false)
+            GLES20.glUniform1f(uRim, 0f)
+            GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+            place(0f, 0f, 0f, 0f, 1f)
+            GLES20.glUniform1i(uMaterial, -3)
+            GLES20.glUniform1f(uAlpha, if (shadows >= 2) 0.62f else 0.5f)
+            floorMesh?.draw(aPos, aNormal, aColor)
+
+            GLES20.glUniform1i(uMaterial, -4)
+            GLES20.glUniform1f(uAlpha, if (shadows >= 2) 0.34f else 0.22f)
+            placeReflected()
+            boardMesh?.draw(aPos, aNormal, aColor)
+            frameMesh?.draw(aPos, aNormal, aColor)
+            GLES20.glDepthMask(true)
+        }
 
         // The board: the palette gives the colours, the finish gives the pattern and gloss.
+        GLES20.glUniform1f(uAlpha, 1f)
         place(0f, 0f, 0f, 0f, 1f)
         GLES20.glUniform3f(uBase, 1f, 1f, 1f)
         GLES20.glUniform1i(uMaterial, boardFinish.pattern)
+        GLES20.glUniform1f(uRim, 0.08f)
         GLES20.glUniform1f(uGrain, boardFinish.grain)
         GLES20.glUniform1f(uSpecular, boardFinish.specular)
         GLES20.glUniform1f(uShininess, boardFinish.shininess)
         boardMesh?.draw(aPos, aNormal, aColor)
 
-        // The frame is the same finish, quieter.
+        // The frame is the same finish, quieter, with a little more edge light.
         place(0f, 0f, 0f, 0f, 1f)
+        GLES20.glUniform1f(uRim, 0.28f)
         GLES20.glUniform1f(uGrain, boardFinish.grain * 0.55f)
         GLES20.glUniform1f(uSpecular, boardFinish.specular * 0.8f)
         frameMesh?.draw(aPos, aNormal, aColor)
+        GLES20.glUniform1f(uRim, 0f)
 
-        // Markers are flat colour: no finish over them.
+        // Contact shadows under the pieces: soft, and only on the profiles that ask for them.
+        if (shadows > 0) {
+            GLES20.glUniform1i(uMaterial, -2)
+            GLES20.glUniform1f(uGrain, 0f)
+            GLES20.glUniform1f(uSpecular, 0f)
+            GLES20.glUniform1f(uShininess, 8f)
+            GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+            for (square in 0..63) {
+                if (snapshot.squares[square] == EMPTY) continue
+                if (anim != null && flight < 1f && square == anim.to) continue
+                if (dragPiece != null && square == dragPiece.square) continue
+                val x = BoardGeometry.squareX(square)
+                val z = BoardGeometry.squareZ(square)
+                if (shadows >= 2) {
+                    place(x - 0.045f, 0.004f, z - 0.04f, 0f, 1.3f)
+                    GLES20.glUniform1f(uAlpha, 0.24f)
+                    shadowMesh?.draw(aPos, aNormal, aColor)
+                }
+                place(x - 0.025f, 0.0045f, z - 0.02f, 0f, 0.88f)
+                GLES20.glUniform1f(uAlpha, if (shadows >= 2) 0.4f else 0.46f)
+                shadowMesh?.draw(aPos, aNormal, aColor)
+            }
+        }
+
+        // Markers sit against the board: flat colour, no finish, no rim.
+        GLES20.glUniform1f(uAlpha, 1f)
         GLES20.glUniform1i(uMaterial, -1)
         GLES20.glUniform1f(uGrain, 0f)
         GLES20.glUniform1f(uSpecular, 0f)
@@ -1183,34 +1251,13 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             ringMesh?.draw(aPos, aNormal, aColor)
         }
 
-        // Contact shadows under the pieces: soft, and only on the profiles that ask for them.
-        val shadows = view.quality.shadows
-        if (shadows > 0) {
-            GLES20.glUniform1i(uMaterial, -2)
-            GLES20.glUniform1f(uGrain, 0f)
-            GLES20.glUniform1f(uSpecular, 0f)
-            GLES20.glUniform1f(uShininess, 8f)
-            GLES20.glUniform3f(uBase, 1f, 1f, 1f)
-            for (square in 0..63) {
-                if (snapshot.squares[square] == EMPTY) continue
-                val x = BoardGeometry.squareX(square)
-                val z = BoardGeometry.squareZ(square)
-                if (shadows >= 2) {
-                    place(x, 0.004f, z, 0f, 1.15f)
-                    GLES20.glUniform1f(uAlpha, 0.34f)
-                    shadowMesh?.draw(aPos, aNormal, aColor)
-                }
-                place(x, 0.004f, z, 0f, 0.82f)
-                GLES20.glUniform1f(uAlpha, 0.5f)
-                shadowMesh?.draw(aPos, aNormal, aColor)
-            }
-        }
-
-        // Pieces: the finish of the piece material, on the light and on the dark side.
+        // Pieces: the finish of the piece material, on the light and on the dark side,
+        // with the studio rim tracing their silhouettes.
         GLES20.glUniform1i(uMaterial, pieceFinish.pattern)
         GLES20.glUniform1f(uGrain, pieceFinish.grain)
         GLES20.glUniform1f(uSpecular, pieceFinish.specular)
         GLES20.glUniform1f(uShininess, pieceFinish.shininess)
+        GLES20.glUniform1f(uRim, 0.62f)
         GLES20.glUniform1f(uAlpha, 1f)
         for (square in 0..63) {
             val piece = snapshot.squares[square]
@@ -1307,6 +1354,14 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
     }
 
+    /** Mirrors the model around the floor plane: the faint reflection under the board. */
+    private fun placeReflected() {
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, 0f, 2f * BoardGeometry.FLOOR_Y, 0f)
+        Matrix.scaleM(model, 0, 1f, -1f, 1f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+    }
+
     private companion object {
         const val VERTEX_SHADER = """
             attribute vec3 aPos;
@@ -1337,11 +1392,16 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             uniform vec3 uBase;
             uniform vec3 uLightDir;
             uniform vec3 uLightColor;
+            uniform vec3 uFillDir;
+            uniform vec3 uFillColor;
             uniform vec3 uAmbient;
+            uniform vec3 uRimColor;
             uniform vec3 uEye;
             uniform float uSpecular;
             uniform float uShininess;
             uniform float uGrain;
+            uniform float uRim;
+            uniform float uFloorY;
             uniform int uMaterial;
             uniform float uAlpha;
             varying vec3 vNormal;
@@ -1407,22 +1467,52 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
 
             void main() {
                 if (uMaterial == -2) {
-                    // A contact shadow: black, fading out from the middle of its disc.
+                    // A soft contact shadow: black, easing out from the middle of its disc.
                     float r = clamp(length(vPos.xz) * 2.0, 0.0, 1.0);
                     float a = 1.0 - r;
-                    gl_FragColor = vec4(0.0, 0.0, 0.0, a * a * uAlpha);
+                    a = a * a * (3.0 - 2.0 * a);
+                    gl_FragColor = vec4(0.015, 0.017, 0.022, a * uAlpha);
+                    return;
+                }
+                if (uMaterial == -3) {
+                    // The studio floor: a dark pool under the board with a faint warm halo.
+                    vec2 p = vPos.xz;
+                    float box = max(abs(p.x), abs(p.y)) / 6.4;
+                    float pool = 1.0 - smoothstep(0.15, 1.0, box);
+                    float halo = 1.0 - smoothstep(0.0, 5.5, length(p));
+                    vec3 floorColor = vec3(0.018, 0.024, 0.035)
+                        + vec3(0.030, 0.040, 0.058) * pool
+                        + vec3(0.055, 0.046, 0.034) * halo * 0.45;
+                    gl_FragColor = vec4(floorColor, pool * uAlpha);
+                    return;
+                }
+                if (uMaterial == -4) {
+                    // The faint reflection of the board under its edge, fading with depth.
+                    float below = max(uFloorY - vWorld.y, 0.0);
+                    float fade = clamp(1.0 - below / 1.65, 0.0, 1.0);
+                    fade = fade * fade;
+                    vec3 refl = mix(vColor.rgb, vColor.rgb * vec3(0.72, 0.82, 1.0), 0.5) * 0.75;
+                    gl_FragColor = vec4(refl, fade * uAlpha);
                     return;
                 }
                 vec3 n = normalize(vNormal);
                 vec3 l = normalize(uLightDir);
+                vec3 fl = normalize(uFillDir);
                 vec3 v = normalize(uEye - vWorld);
                 vec3 h = normalize(l + v);
                 vec3 base = finish(vColor.rgb * uBase);
-                float diff = max(dot(n, l), 0.0);
-                float fill = max(dot(n, normalize(vec3(-0.5, 0.35, -0.8))), 0.0) * 0.22;
+                float key = max(dot(n, l), 0.0);
+                float fill = max(dot(n, fl), 0.0);
+                float sky = 0.5 + 0.5 * n.y;
                 float spec = pow(max(dot(n, h), 0.0), uShininess) * uSpecular;
-                float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.16;
-                vec3 color = base * (uAmbient + uLightColor * (diff + fill)) + uLightColor * spec + base * rim;
+                float specFill = pow(max(dot(n, normalize(fl + v)), 0.0), uShininess) * uSpecular * 0.3;
+                float rim = pow(1.0 - max(dot(n, v), 0.0), 2.6) * uRim * (0.65 + 0.35 * max(n.y, 0.0));
+                vec3 color = base * (
+                    uAmbient * (0.88 + 0.12 * sky) +
+                    uLightColor * key +
+                    uFillColor * (fill * 0.65 + 0.16 * sky)
+                );
+                color += uLightColor * spec + uFillColor * specFill + uRimColor * rim;
                 gl_FragColor = vec4(color, vColor.a * uAlpha);
             }
         """

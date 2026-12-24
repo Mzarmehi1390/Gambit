@@ -70,7 +70,12 @@ board repaints as soon as the switch changes.
 
 **3D board** — the cube button in the game header swaps the board for an OpenGL ES
 rendering of the same position: a lit board with a bevelled frame and volumetric Staunton
-pieces (five surfaces of revolution, the knight swept along a curved spine). Selection,
+pieces (five surfaces of revolution, the knight swept along a curved spine). The studio
+lighting sets a warm key light from the upper right, a cool fill from the left and a cool
+rim that outlines every piece; a soft contact shadow sits under each piece and the floor
+under the board carries a faint reflection of the board and its frame. The meshes are cut
+finer: the king and queen have deeper crowns with a cross on the king, the knight has a
+cleaner neck and head, and the rooks and bishops carry turned collars. Selection,
 legal-move markers, the last move and check are painted onto the board surface. Both
 boards read the same `GameState`, so switching never touches the game, the clocks or the
 engine; the choice is remembered, and the switch is hidden when the device has no
@@ -106,12 +111,14 @@ turning it on gives one short buzz so the player can feel it work.
 **Quality** — the 3D board runs at one of three profiles, picked for the device from its
 OpenGL ES version, cores, screen size and GPU name, and overridable in the Settings screen
 (Auto, High, Balanced, Performance). High renders the scene 1.3× larger and scales it down
-for anti-aliasing with soft shadows; Balanced renders at screen resolution with a simple
-contact shadow; Performance renders at 72% of the screen with no shadows and no
-anti-aliasing. The renderer only draws when something changed: a tap, a drag, a move in
-flight. When the board leaves the screen it drops its programs and buffers and builds them
-again on return, and when frames keep averaging over 22 ms it steps one profile down. The
-game state, the clocks and the engine never read anything from the renderer.
+for anti-aliasing with two-layer soft shadows; Balanced renders at screen resolution with a
+simple contact shadow; Performance renders at 72% of the screen with no shadows and no
+anti-aliasing. The studio floor and the reflection of the board are drawn on the profiles
+with shadows, so the lowest one stays the lightest. The renderer only draws when something
+changed: a tap, a drag, a move in flight. When the board leaves the screen it drops its
+programs and buffers and builds them again on return, and when frames keep averaging over
+22 ms it steps one profile down. The game state, the clocks and the engine never read
+anything from the renderer.
 
 **Motion** — a move on the 3D board lifts off its square, arcs over the board and settles
 on the target; a captured piece keeps its square until the moving piece lands, then it

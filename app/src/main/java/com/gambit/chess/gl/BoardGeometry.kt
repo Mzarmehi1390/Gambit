@@ -12,6 +12,9 @@ object BoardGeometry {
     /** Half width of the frame around the board. */
     const val FRAME = 4.4f
 
+    /** The studio floor the board rests on, just below the bottom of the frame. */
+    const val FLOOR_Y = -0.35f
+
     fun rgba(color: Int): FloatArray = floatArrayOf(
         ((color shr 16) and 0xFF) / 255f,
         ((color shr 8) and 0xFF) / 255f,
@@ -67,6 +70,21 @@ object BoardGeometry {
         band(builder, HALF, 0.045f, FRAME, -0.05f, c)
         band(builder, FRAME, -0.05f, FRAME, -0.34f, c)
         band(builder, HALF, 0.005f, HALF, 0.045f, c)
+        return builder.build()
+    }
+
+    /** A wide flat quad at [FLOOR_Y]; the shader turns it into the dark reflective floor. */
+    fun floor(color: Int): MeshData {
+        val builder = MeshBuilder()
+        val c = rgba(color)
+        val s = 8f
+        builder.quad(
+            floatArrayOf(-s, FLOOR_Y, -s),
+            floatArrayOf(-s, FLOOR_Y, s),
+            floatArrayOf(s, FLOOR_Y, s),
+            floatArrayOf(s, FLOOR_Y, -s),
+            c
+        )
         return builder.build()
     }
 

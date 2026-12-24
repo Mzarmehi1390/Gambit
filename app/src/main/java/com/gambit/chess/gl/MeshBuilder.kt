@@ -70,6 +70,30 @@ class MeshBuilder {
         quadIndices(a, b, c, d)
     }
 
+    /** An axis-aligned box; the king's cross on top of the crown is built from two of them. */
+    fun box(
+        cx: Float,
+        cy: Float,
+        cz: Float,
+        hx: Float,
+        hy: Float,
+        hz: Float,
+        color: FloatArray
+    ) {
+        val x0 = cx - hx
+        val x1 = cx + hx
+        val y0 = cy - hy
+        val y1 = cy + hy
+        val z0 = cz - hz
+        val z1 = cz + hz
+        quad(floatArrayOf(x0, y0, z1), floatArrayOf(x1, y0, z1), floatArrayOf(x1, y1, z1), floatArrayOf(x0, y1, z1), color)
+        quad(floatArrayOf(x1, y0, z0), floatArrayOf(x0, y0, z0), floatArrayOf(x0, y1, z0), floatArrayOf(x1, y1, z0), color)
+        quad(floatArrayOf(x1, y0, z1), floatArrayOf(x1, y0, z0), floatArrayOf(x1, y1, z0), floatArrayOf(x1, y1, z1), color)
+        quad(floatArrayOf(x0, y0, z0), floatArrayOf(x0, y0, z1), floatArrayOf(x0, y1, z1), floatArrayOf(x0, y1, z0), color)
+        quad(floatArrayOf(x0, y1, z1), floatArrayOf(x1, y1, z1), floatArrayOf(x1, y1, z0), floatArrayOf(x0, y1, z0), color)
+        quad(floatArrayOf(x0, y0, z0), floatArrayOf(x1, y0, z0), floatArrayOf(x1, y0, z1), floatArrayOf(x0, y0, z1), color)
+    }
+
     /**
      * A surface of revolution around the Y axis. The profile is a list of (radius, height)
      * pairs from the bottom of the piece to the top; normals come from the profile tangent,
