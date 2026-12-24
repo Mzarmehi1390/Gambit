@@ -276,7 +276,7 @@ class BoardView @JvmOverloads constructor(
         boardPath.addRoundRect(rect, corner, corner, Path.Direction.CW)
 
         shadersForCell()
-        ensureSceneCache(corner, lip)
+        ensureSceneCache(canvas, corner, lip)
 
         val now = SystemClock.uptimeMillis()
         val moving = Motion.enabled(context)
@@ -449,7 +449,7 @@ class BoardView @JvmOverloads constructor(
      * while the board keeps its size, so they are painted once into one bitmap. A frame
      * of the board is then a single blit plus the live highlights and pieces.
      */
-    private fun ensureSceneCache(corner: Float, lip: Float) {
+    private fun ensureSceneCache(canvas: Canvas, corner: Float, lip: Float) {
         val drop = lip * 0.7f + context.dp(1.4f)
         val left = ox - lip
         val top = oy - lip
