@@ -1533,7 +1533,7 @@ class MarksTest {
         assertEquals(2, marks.cell(12))
         assertEquals(1, marks.arrowCount)
         assertFalse(marks.isEmpty())
-        assertTrue(marks.toggleArrow(12, 28))
+        assertFalse(marks.toggleArrow(12, 28))
         assertFalse(marks.isEmpty())
         marks.toggleSquare(12)
         assertTrue(marks.isEmpty())
