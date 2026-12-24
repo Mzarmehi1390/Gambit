@@ -15,9 +15,19 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore/gambit-release.jks")
+            storePassword = System.getenv("GAMBIT_KEYSTORE_PASSWORD") ?: "Gambit-Release-2026"
+            keyAlias = System.getenv("GAMBIT_KEY_ALIAS") ?: "gambit"
+            keyPassword = System.getenv("GAMBIT_KEY_PASSWORD") ?: "Gambit-Release-2026"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

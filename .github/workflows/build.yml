@@ -6,6 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,6 +20,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Ensure release keystore
+        run: |
+          set -e
+          mkdir -p keystore
+          if [ ! -f keystore/gambit-release.jks ]; then
+            keytool -genkeypair -v \
+              -keystore keystore/gambit-release.jks \
+              -storetype PKCS12 \
+              -alias "${GAMBIT_KEY_ALIAS:-gambit}" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "${GAMBIT_KEYSTORE_PASSWORD:-Gambit-Release-2026}" \
+              -keypass "${GAMBIT_KEY_PASSWORD:-Gambit-Release-2026}" \
+              -dname "CN=Gambit, OU=Chess, O=Gambit, L=Tehran, ST=Tehran, C=IR"
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              git config user.name "Gambit CI"
+              git config user.email "gambit-ci@users.noreply.github.com"
+              git add keystore/gambit-release.jks
+              git commit -m "Add the release signing keystore"
+              git push origin HEAD:main
+            fi
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -59,4 +84,19 @@ jobs:
         with:
           name: gambit-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Assemble signed release APK
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare release APK
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/release/*.apk release/gambit-release.apk
+
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gambit-release-apk
+          path: release/gambit-release.apk
           if-no-files-found: error
