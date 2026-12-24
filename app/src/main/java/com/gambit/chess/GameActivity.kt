@@ -623,8 +623,18 @@ class GameActivity : Activity() {
             startActivity(Intent(this, SetupActivity::class.java))
             finish()
         }
+        val home = pill("Home", false)
+        home.setOnClickListener {
+            startActivity(
+                Intent(this, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            )
+            finish()
+        }
         buttons.addView(overlayReview, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
-        buttons.addView(newGame, LinearLayout.LayoutParams(0, dpi(46f), 1f))
+        buttons.addView(newGame, LinearLayout.LayoutParams(0, dpi(46f), 1f).also { it.rightMargin = dpi(6f) })
+        buttons.addView(home, LinearLayout.LayoutParams(0, dpi(46f), 1f))
         card.addView(buttons, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         frame.addView(

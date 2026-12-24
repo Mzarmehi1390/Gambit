@@ -11,10 +11,10 @@ sound and graphics.
 |---|---|
 | **Home** | One bold start screen: the 3D board with a giant knight turning behind the title, a large Play button, quiet entries for Puzzles and Library, and Settings in the corner |
 | **New game** | Opponent (two players or computer), difficulty, colour, time control and board |
-| **Game** | The board edge to edge (2D or 3D) between two slim floating player plates with captured pieces and a compact clock, one bottom dock for pause, undo, hint, flip and resign, a thin move line, and the result card |
+| **Game** | The board edge to edge (2D or 3D) between two slim floating player plates with captured pieces and a compact clock, one bottom dock for pause, undo, hint, flip and resign, a thin move line, and the result card with Review, New game and Home actions |
 | **Review** | Evaluation bar, engine's best move, verdict for every move, accuracy per side — on the 2D or the 3D board |
 | **Puzzles** | One daily tactic, streak counter, hint, solution — on the 2D or the 3D board |
-| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard, share a saved game as PGN |
+| **Library** | Every finished or unfinished game, replay in review or resume; import a PGN from the clipboard |
 | **Settings** | Three board palettes, two piece renderings and five finishes, quality, coordinates, sound and vibration switches, live preview, about and licences |
 
 ## What's inside
@@ -62,11 +62,11 @@ carry soft gradient shading, crisp outlines and a real drop shadow on their squa
 while dragged; the board has a bevelled frame, an inner shadow and finer wood, marble and
 obsidian grain; the selected square, legal moves and the last move glow and breathe as
 rings instead of flat colour blocks, and the captured rows and the promotion picker follow
-the same piece art. The result card's Swap sides button starts a rematch with the same
-opponent, difficulty and time control but the other colour — the board flipped in a
-two-player game. A Coordinates switch in the Settings screen hides or shows the file and
-rank letters along the edge of the 2D board; the choice is stored on the device and the
-board repaints as soon as the switch changes.
+the same piece art. The result card also has Review, New game and Home actions, and its
+Swap sides button starts a rematch with the same opponent, difficulty and time control but
+the other colour — the board flipped in a two-player game. A Coordinates switch in the
+Settings screen hides or shows the file and rank letters along the edge of the 2D board;
+the choice is stored on the device and the board repaints as soon as the switch changes.
 
 **3D board** — the cube button in the game header swaps the board for an OpenGL ES
 rendering of the same position: a lit board with a bevelled frame and volumetric Staunton
@@ -93,11 +93,6 @@ the Review screen. Tag pairs (White, Black, Result) are read when present, move 
 comments in braces and variations in parentheses are skipped, and a move that is illegal or
 unreadable stops the import and names the move it failed on instead of guessing. The
 import adds nothing to the library.
-
-**PGN share** — every card in the Library has a Share button: the PGN of that game,
-with its White, Black and Result tags, goes to the system share sheet as text. A game
-with no moves has nothing to share and says so instead of opening the sheet, and sharing
-only reads the saved game — it never changes it.
 
 **Sound** — a short tone when a piece moves, a lower one when it captures, a bright one
 for check, a two-note phrase when the game ends, and in the puzzles a short rising phrase
@@ -131,12 +126,14 @@ under the finger. Promotion picks one of the four pieces and then plays the same
 moving piece's place in the world changes per frame; the board itself is laid out once.
 
 **Materials** — the board and the pieces can be made of polished wood, marble, matte
-ceramic, obsidian or ivory. The patterns are procedural, written in the fragment shader
-(grain, veins, speckle, glass, softness) over the tested surface position — no image
-files, no textures to download. The board keeps its palette colours and takes the finish
-of the chosen material; the pieces take its light and dark side. The Settings screen picks
-both finishes and previews the combination on the 3D board, and the choice reaches the
-2D board surface, the captured rows and the promotion picker at the same time.
+ceramic, obsidian or ivory, with natural boxwood and ebony wood as the default look. The
+patterns are procedural, written in the fragment shader (grain, veins, speckle, glass,
+softness) over the tested surface position — no image files, no textures to download. Soft
+daytime studio lighting keeps the wood natural. The board keeps its palette colours and
+takes the finish of the chosen material; the pieces take its light and dark side. The
+Settings screen picks both finishes and previews the combination on the 3D board, and the
+choice reaches the 2D board surface, the captured rows and the promotion picker at the same
+time.
 
 **Assets** — interface icons from [Lucide](https://lucide.dev) (ISC) and the Cburnett
 Staunton piece set (CC BY-SA 3.0), both shipped as vector drawables. See
@@ -160,7 +157,7 @@ app/src/main/java/com/gambit/chess/
   data/Archive.kt          saved-game record and its plain-text codec
   data/GameStore.kt        preferences, library, stats, puzzle streak
   data/Puzzles.kt          bundled puzzles, rules and streak
-  data/Pgn.kt              PGN reading, SAN lookup and sharing
+  data/Pgn.kt              PGN reading and SAN lookup
   audio/Tone.kt            the note and phrase shapes, as 16 bit samples
   audio/Sounds.kt          the game and puzzle tones, played with AudioTrack
   ui/Theme.kt              palette, board themes, dp helpers, text and shape builders
@@ -193,8 +190,7 @@ The suite covers perft node counts for the start position and Kiwipete, castling
 legality (including castling through check), en passant, promotion, checkmate,
 stalemate, insufficient material, FEN round-trips, SAN disambiguation, make/unmake
 integrity, engine move legality, clock charging, pause and flagging, review verdicts, PGN
-reading and sharing, the archive codec, every bundled puzzle, the sound shapes and the
-haptics.
+reading, the archive codec, every bundled puzzle, the sound shapes and the haptics.
 
 ## Build
 

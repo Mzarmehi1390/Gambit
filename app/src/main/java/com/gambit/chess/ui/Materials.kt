@@ -22,13 +22,13 @@ enum class Material(
     WOOD(
         key = "wood",
         title = "Wood",
-        note = "Polished grain, warm and quiet",
+        note = "Natural boxwood and ebony, softly polished",
         pattern = 0,
-        light = 0xFFD8B486.toInt(),
-        dark = 0xFF6B452A.toInt(),
-        specular = 0.22f,
-        shininess = 26f,
-        grain = 0.95f
+        light = 0xFFE4CBA0.toInt(),
+        dark = 0xFF2F2620.toInt(),
+        specular = 0.26f,
+        shininess = 34f,
+        grain = 0.85f
     ),
     MARBLE(
         key = "marble",

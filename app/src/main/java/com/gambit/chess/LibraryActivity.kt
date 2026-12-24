@@ -17,7 +17,6 @@ import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
-import com.gambit.chess.data.PgnShare
 import com.gambit.chess.game.GameState
 import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.formatClockMs
@@ -322,12 +321,11 @@ class LibraryActivity : Activity() {
         return row
     }
 
-    /** One clean menu with every action of a game: review, resume, share or delete. */
+    /** One clean menu with every action of a game: review, resume or delete. */
     private fun showMenu(anchor: View, g: ArchivedGame) {
         val menu = PopupMenu(this, anchor)
         menu.menu.add("Review")
         if (g.resumable) menu.menu.add("Resume")
-        menu.menu.add("Share PGN")
         menu.menu.add("Delete")
         menu.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
@@ -342,10 +340,6 @@ class LibraryActivity : Activity() {
                     startActivity(intent)
                     true
                 }
-                "Share PGN" -> {
-                    shareGame(g)
-                    true
-                }
                 "Delete" -> {
                     confirmDelete(g)
                     true
@@ -354,24 +348,6 @@ class LibraryActivity : Activity() {
             }
         }
         menu.show()
-    }
-
-    /**
-     * Hands the PGN of the game to the system share sheet as text. A game with no moves
-     * has nothing to share, so it says so instead of opening the sheet; the saved game
-     * is only read.
-     */
-    private fun shareGame(g: ArchivedGame) {
-        val pgn = PgnShare.text(g)
-        if (pgn == null) {
-            message("Share PGN", "This game has no moves yet, so there is no PGN to share.")
-            return
-        }
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, pgn)
-        }
-        startActivity(Intent.createChooser(send, "Share PGN"))
     }
 
     private fun dateText(time: Long): String =

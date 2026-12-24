@@ -111,8 +111,9 @@ class GameStore(context: Context) {
 
     // ---------------------------------------------------------------- preferences
 
+    /** The palette of the board: index 1 is the natural wooden Walnut & sand board. */
     var boardTheme: Int
-        get() = prefs.getInt(KEY_BOARD_THEME, 0)
+        get() = prefs.getInt(KEY_BOARD_THEME, 1)
         set(value) = prefs.edit().putInt(KEY_BOARD_THEME, value).apply()
 
     var pieceStyle: Int
@@ -129,9 +130,9 @@ class GameStore(context: Context) {
         get() = prefs.getInt(KEY_BOARD_MATERIAL, Material.WOOD.ordinal)
         set(value) = prefs.edit().putInt(KEY_BOARD_MATERIAL, value).apply()
 
-    /** The finish of the pieces: an index into [Material.ALL]. */
+    /** The finish of the pieces: an index into [Material.ALL]; natural wood by default. */
     var pieceMaterial: Int
-        get() = prefs.getInt(KEY_PIECE_MATERIAL, Material.IVORY.ordinal)
+        get() = prefs.getInt(KEY_PIECE_MATERIAL, Material.WOOD.ordinal)
         set(value) = prefs.edit().putInt(KEY_PIECE_MATERIAL, value).apply()
 
     /**

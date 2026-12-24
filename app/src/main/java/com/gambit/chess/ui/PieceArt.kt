@@ -82,7 +82,7 @@ object PieceArt {
         }
 
     /** The finish the pieces are made of; it tints the drawing of both sides. */
-    var material: Material = Material.IVORY
+    var material: Material = Material.WOOD
         set(value) {
             if (field == value) return
             field = value
@@ -128,7 +128,7 @@ object PieceArt {
                 var res: Resources? = null
                 var gen = 0
                 var styleSnap = 0
-                var matSnap = Material.IVORY
+                var matSnap = Material.WOOD
                 synchronized(lock) {
                     res = resources
                     gen = generation
@@ -262,7 +262,7 @@ object PieceArt {
             var res: Resources? = null
             var gen = 0
             var styleSnap = 0
-            var matSnap = Material.IVORY
+            var matSnap = Material.WOOD
             synchronized(lock) {
                 bitmaps[piece]?.let { return it }
                 val r = resources ?: return null
@@ -338,9 +338,15 @@ object PieceArt {
         shade.shader = null
         shade.xfermode = null
 
-        // A bold outline around the silhouette: light pieces get a deep ink line, dark
-        // pieces a bright ivory rim, so every piece stands out from every square.
-        val outlineColor = if (light) Color.argb(240, 14, 11, 8) else Color.argb(225, 252, 246, 232)
+        // A refined outline around the silhouette: natural wood pieces get a quiet warm
+        // line, while the other finishes keep the stronger contrast line.
+        val wood = matSnap == Material.WOOD
+        val outlineColor = when {
+            light && wood -> Color.argb(205, 48, 34, 22)
+            light -> Color.argb(240, 14, 11, 8)
+            wood -> Color.argb(175, 224, 202, 166)
+            else -> Color.argb(225, 252, 246, 232)
+        }
         val outline = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
         val oc = Canvas(outline)
         oc.drawBitmap(raw, 0f, 0f, null)
@@ -353,7 +359,7 @@ object PieceArt {
         val finalBitmap = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
         val fc = Canvas(finalBitmap)
         val line = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val off = CANON / 72f
+        val off = CANON / if (wood) 88f else 72f
         for (i in 0 until 16) {
             val a = Math.PI * 2.0 * i / 16.0
             fc.drawBitmap(

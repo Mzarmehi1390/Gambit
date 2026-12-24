@@ -9,7 +9,6 @@ import com.gambit.chess.data.ArchiveCodec
 import com.gambit.chess.data.ArchivedGame
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
-import com.gambit.chess.data.PgnShare
 import com.gambit.chess.data.PuzzleGoal
 import com.gambit.chess.data.PuzzleProgress
 import com.gambit.chess.data.PuzzleRules
@@ -1240,98 +1239,6 @@ class PgnTest {
         assertTrue(Pgn.read("") is PgnRead.Failed)
         assertTrue(Pgn.read("   \n  ") is PgnRead.Failed)
         assertTrue(Pgn.read("1-0") is PgnRead.Failed)
-    }
-}
-
-class PgnShareTest {
-
-    private fun movesOf(vararg san: String): IntArray =
-        Pgn.replay(san.toList()).moves.toIntArray()
-
-    private fun saved(
-        id: Long,
-        moves: IntArray,
-        pgn: String,
-        result: String
-    ): ArchivedGame = ArchivedGame(
-        id = id,
-        moves = moves,
-        pgn = pgn,
-        result = result,
-        title = if (result == "*") "In progress" else "Checkmate",
-        detail = if (result == "*") "White to move" else "White wins",
-        mode = "ai",
-        difficulty = "Hard",
-        humanColor = 0,
-        savedAt = 10L,
-        finished = result != "*"
-    )
-
-    @Test
-    fun aStoredPgnGoesOutAsItIs() {
-        val stored = "[Event \"Casual game\"]\n[Site \"Gambit\"]\n[Date \"2026.03.05\"]\n" +
-            "[White \"Player\"]\n[Black \"Hard engine\"]\n[Result \"1-0\"]\n\n" +
-            "1. e4 e5 2. Nf3 Nc6 1-0"
-        val game = saved(1L, movesOf("e4", "e5", "Nf3", "Nc6"), stored, "1-0")
-        val text = PgnShare.text(game)
-        assertEquals(stored, text)
-        assertTrue(text!!.contains("[White \"Player\"]"))
-        assertTrue(text.contains("[Black \"Hard engine\"]"))
-        assertTrue(text.contains("[Result \"1-0\"]"))
-    }
-
-    @Test
-    fun aGameWithNoMovesHasNothingToShare() {
-        assertTrue(PgnShare.text(saved(2L, intArrayOf(), "", "*")) == null)
-        val tagged = "[White \"Player\"]\n[Black \"Vera\"]\n[Result \"*\"]\n\n*"
-        assertTrue(PgnShare.text(saved(3L, intArrayOf(), tagged, "*")) == null)
-    }
-
-    @Test
-    fun aGameWithoutAStoredPgnIsWrittenFromItsMoves() {
-        val game = saved(
-            4L,
-            movesOf("e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"),
-            "",
-            "1-0"
-        )
-        val text = PgnShare.text(game)
-        assertNotNull(text)
-        assertTrue(text!!.contains("[White \"White\"]"))
-        assertTrue(text.contains("[Black \"Black\"]"))
-        assertTrue(text.contains("[Result \"1-0\"]"))
-        assertTrue(text.contains("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0"))
-
-        val read = Pgn.read(text)
-        assertTrue(read is PgnRead.Ok)
-        val shared = (read as PgnRead.Ok).game
-        assertEquals("1-0", shared.result)
-        assertEquals(listOf("e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"), shared.moves)
-    }
-
-    @Test
-    fun aStoredPgnWithoutTheThreeTagsGetsThem() {
-        val stored = "[Event \"Casual game\"]\n[White \"Player\"]\n\n1. e4 e5 *"
-        val game = saved(5L, movesOf("e4", "e5"), stored, "*")
-        val text = PgnShare.text(game)
-        assertNotNull(text)
-        assertTrue(text!!.contains("[White \"Player\"]"))
-        assertTrue(text.contains("[Black \"Black\"]"))
-        assertTrue(text.contains("[Result \"*\"]"))
-        assertTrue(text.contains("1. e4 e5 *"))
-    }
-
-    @Test
-    fun sharingNeverChangesTheSavedGame() {
-        val stored = "[White \"Player\"]\n[Black \"Vera\"]\n[Result \"*\"]\n\n1. e4 e5 *"
-        val game = saved(6L, movesOf("e4", "e5"), stored, "*")
-        val movesBefore = game.moves.copyOf()
-        assertNotNull(PgnShare.text(game))
-        assertTrue(movesBefore.contentEquals(game.moves))
-        assertEquals(stored, game.pgn)
-        assertEquals("*", game.result)
-        assertEquals("In progress", game.title)
-        assertFalse(game.finished)
     }
 }
 

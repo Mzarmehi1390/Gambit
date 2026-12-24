@@ -262,7 +262,7 @@ class GlBoardView @JvmOverloads constructor(
         private set
 
     @Volatile
-    internal var pieceFinish: Material = Material.IVORY
+    internal var pieceFinish: Material = Material.WOOD
         private set
 
     private val renderer = BoardRenderer(this)
@@ -1095,13 +1095,14 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
 
         // The studio lights never change: upload them once with the program, not per frame.
+        // A soft daytime key with a neutral fill and a quiet rim keeps the wood natural.
         GLES20.glUseProgram(program)
-        GLES20.glUniform3f(uLightDir, 0.42f, 0.80f, 0.42f)
-        GLES20.glUniform3f(uLightColor, 1.05f, 0.95f, 0.82f)
+        GLES20.glUniform3f(uLightDir, 0.34f, 0.86f, 0.38f)
+        GLES20.glUniform3f(uLightColor, 1.02f, 0.94f, 0.84f)
         GLES20.glUniform3f(uFillDir, -0.55f, 0.38f, -0.74f)
-        GLES20.glUniform3f(uFillColor, 0.32f, 0.43f, 0.58f)
-        GLES20.glUniform3f(uAmbient, 0.24f, 0.26f, 0.30f)
-        GLES20.glUniform3f(uRimColor, 0.80f, 0.90f, 1.00f)
+        GLES20.glUniform3f(uFillColor, 0.36f, 0.40f, 0.44f)
+        GLES20.glUniform3f(uAmbient, 0.28f, 0.27f, 0.26f)
+        GLES20.glUniform3f(uRimColor, 0.86f, 0.88f, 0.90f)
         GLES20.glUniform1f(uFloorY, BoardGeometry.FLOOR_Y)
         GLES20.glUseProgram(0)
         resetUniformCache()
@@ -1673,7 +1674,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         setGrain(pieceFinish.grain)
         setSpecular(pieceFinish.specular)
         setShininess(pieceFinish.shininess)
-        setRim(0.95f)
+        setRim(0.78f)
         setAlpha(1f)
         for (square in 0..63) {
             val piece = snapshot.squares[square]
@@ -1915,7 +1916,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         setGrain(finish.grain)
         setSpecular(finish.specular)
         setShininess(finish.shininess)
-        setRim(0.95f)
+        setRim(0.78f)
         setAlpha(1f)
     }
 
@@ -2104,7 +2105,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 if (uMaterial == 0) {
                     float g = fbm(p * vec2(3.2, 0.8));
                     float band = 0.5 + 0.5 * sin((p.x * 1.5 + g * 3.4) * 6.2831);
-                    return base * (1.0 - uGrain * 0.16 + uGrain * 0.28 * band);
+                    float fine = 0.5 + 0.5 * sin((p.x * 9.0 + g * 12.0) * 6.2831);
+                    float wave = band * 0.72 + fine * 0.28;
+                    return base * (1.0 - uGrain * 0.14 + uGrain * 0.24 * wave);
                 }
                 if (uMaterial == 1) {
                     float cloud = fbm(p * 1.6);
