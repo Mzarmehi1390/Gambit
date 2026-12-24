@@ -349,6 +349,33 @@ class ClockTest {
         assertEquals("blitz", TimeControl.byKey("blitz").key)
         assertEquals("casual", TimeControl.byKey("nonsense").key)
     }
+
+    @Test
+    fun aCustomControlKeepsItsChosenValuesInItsKey() {
+        val custom = TimeControl.custom(7, 4)
+        assertEquals("custom:7+4", custom.key)
+        assertEquals(7 * 60, custom.baseSeconds)
+        assertEquals(4, custom.incrementSeconds)
+        assertEquals("7 + 4", custom.blurb)
+        assertTrue(custom.timed)
+        assertTrue(TimeControl.isCustom(custom.key))
+
+        val restored = TimeControl.byKey(custom.key)
+        assertEquals(custom, restored)
+        assertEquals(7, TimeControl.customMinutes(custom.key))
+        assertEquals(4, TimeControl.customIncrement(custom.key))
+
+        assertEquals("casual", TimeControl.byKey("custom:0+5").key)
+        assertEquals("casual", TimeControl.byKey("custom:61+5").key)
+        assertEquals("casual", TimeControl.byKey("custom:5+31").key)
+        assertEquals("casual", TimeControl.byKey("custom:bad").key)
+
+        val clamped = TimeControl.custom(99, 40)
+        assertEquals("custom:60+30", clamped.key)
+        assertEquals(60 * 60, clamped.baseSeconds)
+        assertEquals(30, clamped.incrementSeconds)
+        assertEquals("Custom", clamped.label)
+    }
 }
 
 class AnalysisTest {

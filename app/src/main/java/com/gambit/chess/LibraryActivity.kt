@@ -18,6 +18,7 @@ import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PgnShare
+import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Motion
@@ -265,12 +266,25 @@ class LibraryActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.END
             }
         )
+        val timeControl = TimeControl.byKey(g.timeControl)
         if (g.resumable && g.whiteMs >= 0L && g.blackMs >= 0L) {
             texts.addView(
                 label(
-                    "Clock  White ${formatClockMs(g.whiteMs)} · Black ${formatClockMs(g.blackMs)}",
+                    "Clock ${timeControl.label} ${timeControl.blurb}  ·  White ${formatClockMs(g.whiteMs)} · Black ${formatClockMs(g.blackMs)}",
                     10.5f,
                     Palette.accent,
+                    "sans-serif-medium",
+                    0.02f
+                ).apply {
+                    setPadding(0, dpi(4f), 0, 0)
+                }
+            )
+        } else if (timeControl.timed) {
+            texts.addView(
+                label(
+                    "Clock ${timeControl.label} ${timeControl.blurb}",
+                    10.5f,
+                    Palette.textDim,
                     "sans-serif-medium",
                     0.02f
                 ).apply {

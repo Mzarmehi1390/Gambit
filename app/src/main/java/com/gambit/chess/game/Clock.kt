@@ -13,6 +13,12 @@ data class TimeControl(
     val timed: Boolean get() = baseSeconds > 0
 
     companion object {
+        const val CUSTOM_PREFIX = "custom:"
+        const val MIN_MINUTES = 1
+        const val MAX_MINUTES = 60
+        const val MIN_INCREMENT = 0
+        const val MAX_INCREMENT = 30
+
         val BULLET = TimeControl("bullet", "Bullet", "1 + 0", 60, 0)
         val BLITZ = TimeControl("blitz", "Blitz", "3 + 2", 180, 2)
         val RAPID = TimeControl("rapid", "Rapid", "10 + 0", 600, 0)
@@ -20,7 +26,41 @@ data class TimeControl(
 
         val ALL = listOf(BULLET, BLITZ, RAPID, CASUAL)
 
-        fun byKey(key: String?): TimeControl = ALL.firstOrNull { it.key == key } ?: CASUAL
+        /** A custom control: the chosen minutes and increment are part of its key. */
+        fun custom(minutes: Int, incrementSeconds: Int): TimeControl {
+            val m = minutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
+            val i = incrementSeconds.coerceIn(MIN_INCREMENT, MAX_INCREMENT)
+            return TimeControl(
+                key = "$CUSTOM_PREFIX$m+$i",
+                label = "Custom",
+                blurb = "$m + $i",
+                baseSeconds = m * 60,
+                incrementSeconds = i
+            )
+        }
+
+        fun isCustom(key: String?): Boolean = key != null && key.startsWith(CUSTOM_PREFIX)
+
+        fun customMinutes(key: String?): Int? = customParts(key)?.first
+
+        fun customIncrement(key: String?): Int? = customParts(key)?.second
+
+        private fun customParts(key: String?): Pair<Int, Int>? {
+            if (key == null || !key.startsWith(CUSTOM_PREFIX)) return null
+            val parts = key.removePrefix(CUSTOM_PREFIX).split('+')
+            if (parts.size != 2) return null
+            val minutes = parts[0].toIntOrNull() ?: return null
+            val increment = parts[1].toIntOrNull() ?: return null
+            if (minutes !in MIN_MINUTES..MAX_MINUTES) return null
+            if (increment !in MIN_INCREMENT..MAX_INCREMENT) return null
+            return minutes to increment
+        }
+
+        fun byKey(key: String?): TimeControl {
+            val parts = customParts(key)
+            if (parts != null) return custom(parts.first, parts.second)
+            return ALL.firstOrNull { it.key == key } ?: CASUAL
+        }
     }
 }
 

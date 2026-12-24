@@ -135,6 +135,22 @@ class GameStore(context: Context) {
         get() = prefs.getString(KEY_TIME_CONTROL, TimeControl.BLITZ.key) ?: TimeControl.BLITZ.key
         set(value) = prefs.edit().putString(KEY_TIME_CONTROL, value).apply()
 
+    /** The last minutes per side chosen for the Custom time control. */
+    var customMinutes: Int
+        get() = prefs.getInt(KEY_CUSTOM_MINUTES, 5)
+            .coerceIn(TimeControl.MIN_MINUTES, TimeControl.MAX_MINUTES)
+        set(value) = prefs.edit()
+            .putInt(KEY_CUSTOM_MINUTES, value.coerceIn(TimeControl.MIN_MINUTES, TimeControl.MAX_MINUTES))
+            .apply()
+
+    /** The last increment in seconds chosen for the Custom time control. */
+    var customIncrement: Int
+        get() = prefs.getInt(KEY_CUSTOM_INCREMENT, 0)
+            .coerceIn(TimeControl.MIN_INCREMENT, TimeControl.MAX_INCREMENT)
+        set(value) = prefs.edit()
+            .putInt(KEY_CUSTOM_INCREMENT, value.coerceIn(TimeControl.MIN_INCREMENT, TimeControl.MAX_INCREMENT))
+            .apply()
+
     var difficultyName: String
         get() = prefs.getString(KEY_DIFFICULTY, Difficulty.MEDIUM.name) ?: Difficulty.MEDIUM.name
         set(value) = prefs.edit().putString(KEY_DIFFICULTY, value).apply()
@@ -167,6 +183,8 @@ class GameStore(context: Context) {
         private const val KEY_HAPTICS = "haptics"
         private const val KEY_COORDINATES = "coordinates"
         private const val KEY_TIME_CONTROL = "time_control"
+        private const val KEY_CUSTOM_MINUTES = "custom_minutes"
+        private const val KEY_CUSTOM_INCREMENT = "custom_increment"
         private const val KEY_DIFFICULTY = "difficulty"
         private const val KEY_VS_COMPUTER = "vs_computer"
         private const val KEY_HUMAN_COLOR = "human_color"

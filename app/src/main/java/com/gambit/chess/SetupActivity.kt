@@ -16,6 +16,7 @@ import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.WHITE
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.ChipRow
+import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
@@ -42,6 +43,8 @@ class SetupActivity : Activity() {
     private var white = true
     private var randomColor = false
     private var timeControl: TimeControl = TimeControl.BLITZ
+    private var customMinutes = 5
+    private var customIncrement = 0
 
     private lateinit var aiSection: LinearLayout
     private lateinit var difficultyBlurb: TextView
@@ -49,6 +52,14 @@ class SetupActivity : Activity() {
     private lateinit var timeBlurb: TextView
     private lateinit var opponentBlurb: TextView
     private var themeName: TextView? = null
+
+    private lateinit var customRow: LinearLayout
+    private lateinit var customMinutesValue: TextView
+    private lateinit var customIncrementValue: TextView
+    private lateinit var customMinutesMinus: IconButton
+    private lateinit var customMinutesPlus: IconButton
+    private lateinit var customIncrementMinus: IconButton
+    private lateinit var customIncrementPlus: IconButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,7 +73,15 @@ class SetupActivity : Activity() {
             Difficulty.MEDIUM
         }
         white = store.humanColor == WHITE
+        customMinutes = store.customMinutes
+        customIncrement = store.customIncrement
         timeControl = TimeControl.byKey(store.timeControlKey)
+        if (TimeControl.isCustom(timeControl.key)) {
+            customMinutes = (timeControl.baseSeconds / 60)
+                .coerceIn(TimeControl.MIN_MINUTES, TimeControl.MAX_MINUTES)
+            customIncrement = timeControl.incrementSeconds
+                .coerceIn(TimeControl.MIN_INCREMENT, TimeControl.MAX_INCREMENT)
+        }
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -130,13 +149,34 @@ class SetupActivity : Activity() {
         aiSection.visibility = if (vsComputer) View.VISIBLE else View.GONE
 
         content.addView(sectionLabel("TIME CONTROL"))
-        val clock = ChipRow(this, listOf("Bullet", "Blitz", "Rapid", "No clock")) { i ->
-            timeControl = TimeControl.ALL[i]
+        customRow = buildCustomRow()
+        val timeOptions = TimeControl.ALL.map { it.label } + "Custom"
+        val clock = ChipRow(this, timeOptions) { i ->
+            timeControl = if (i < TimeControl.ALL.size) {
+                TimeControl.ALL[i]
+            } else {
+                TimeControl.custom(customMinutes, customIncrement)
+            }
+            customRow.visibility = if (TimeControl.isCustom(timeControl.key)) View.VISIBLE else View.GONE
+            paintCustom()
             timeBlurb.text = timeText()
             persist()
         }
-        clock.index = TimeControl.ALL.indexOf(timeControl).coerceAtLeast(0)
+        clock.textSize = 10.5f
+        clock.index = if (TimeControl.isCustom(timeControl.key)) {
+            TimeControl.ALL.size
+        } else {
+            TimeControl.ALL.indexOfFirst { it.key == timeControl.key }.coerceAtLeast(0)
+        }
         content.addView(clock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(42f)))
+        content.addView(
+            customRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.topMargin = dpi(10f)
+            }
+        )
+        customRow.visibility = if (TimeControl.isCustom(timeControl.key)) View.VISIBLE else View.GONE
+        paintCustom()
         timeBlurb = label(timeText(), 10f, Palette.textDim, "sans-serif", 0.01f).apply {
             setPadding(0, dpi(8f), 0, 0)
             setLineSpacing(dpi(2f).toFloat(), 1f)
@@ -199,15 +239,115 @@ class SetupActivity : Activity() {
         "The engine opens the game."
     }
 
+    private fun buildCustomRow(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Palette.card, 16f, Color.argb(22, 255, 255, 255), 1f)
+            setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
+        }
+        row.addView(
+            buildStepper("MINUTES", true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
+                it.rightMargin = dpi(10f)
+            }
+        )
+        row.addView(
+            buildStepper("INCREMENT", false),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        return row
+    }
+
+    private fun buildStepper(caption: String, isMinutes: Boolean): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        box.addView(
+            label(caption, 8.5f, Palette.textDim, "sans-serif-medium", 0.18f).apply {
+                gravity = Gravity.CENTER
+            }
+        )
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dpi(4f), 0, 0)
+        }
+        val minus = IconButton(this, R.drawable.ic_minus, Palette.text).apply {
+            contentDescription = if (isMinutes) "Fewer minutes" else "Less increment"
+            setOnClickListener { adjustCustom(isMinutes, -1) }
+        }
+        val value = title(
+            if (isMinutes) customMinutes.toString() else customIncrement.toString(),
+            17f,
+            Palette.text,
+            0.02f
+        ).apply {
+            gravity = Gravity.CENTER
+            minWidth = dpi(42f)
+        }
+        val plus = IconButton(this, R.drawable.ic_new, Palette.text).apply {
+            contentDescription = if (isMinutes) "More minutes" else "More increment"
+            setOnClickListener { adjustCustom(isMinutes, 1) }
+        }
+        controls.addView(minus, LinearLayout.LayoutParams(dpi(34f), dpi(34f)))
+        controls.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        controls.addView(plus, LinearLayout.LayoutParams(dpi(34f), dpi(34f)))
+        box.addView(
+            controls,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        if (isMinutes) {
+            customMinutesMinus = minus
+            customMinutesPlus = plus
+            customMinutesValue = value
+        } else {
+            customIncrementMinus = minus
+            customIncrementPlus = plus
+            customIncrementValue = value
+        }
+        return box
+    }
+
+    private fun adjustCustom(isMinutes: Boolean, delta: Int) {
+        if (isMinutes) {
+            customMinutes = (customMinutes + delta)
+                .coerceIn(TimeControl.MIN_MINUTES, TimeControl.MAX_MINUTES)
+        } else {
+            customIncrement = (customIncrement + delta)
+                .coerceIn(TimeControl.MIN_INCREMENT, TimeControl.MAX_INCREMENT)
+        }
+        if (TimeControl.isCustom(timeControl.key)) {
+            timeControl = TimeControl.custom(customMinutes, customIncrement)
+        }
+        paintCustom()
+        if (::timeBlurb.isInitialized) timeBlurb.text = timeText()
+        persist()
+    }
+
+    private fun paintCustom() {
+        if (!::customRow.isInitialized) return
+        customMinutesValue.text = customMinutes.toString()
+        customIncrementValue.text = customIncrement.toString()
+        customMinutesValue.contentDescription = "$customMinutes minutes"
+        customIncrementValue.contentDescription = "$customIncrement seconds"
+        customMinutesMinus.isEnabled = customMinutes > TimeControl.MIN_MINUTES
+        customMinutesPlus.isEnabled = customMinutes < TimeControl.MAX_MINUTES
+        customIncrementMinus.isEnabled = customIncrement > TimeControl.MIN_INCREMENT
+        customIncrementPlus.isEnabled = customIncrement < TimeControl.MAX_INCREMENT
+    }
+
     private fun timeText(): String {
         val t = timeControl
         if (!t.timed) return "No clock. Take as long as you like."
-        val unit = if (t.baseSeconds >= 120) "minutes" else "minute"
         val minutes = t.baseSeconds / 60
+        val unit = if (minutes == 1) "minute" else "minutes"
         val inc = if (t.incrementSeconds == 0) {
             "no increment"
         } else {
-            "${t.incrementSeconds} seconds added after every move"
+            val sec = if (t.incrementSeconds == 1) "second" else "seconds"
+            "${t.incrementSeconds} $sec added after every move"
         }
         return "$minutes $unit each side, $inc."
     }
@@ -217,6 +357,8 @@ class SetupActivity : Activity() {
         store.difficultyName = difficulty.name
         store.humanColor = if (white) WHITE else BLACK
         store.timeControlKey = timeControl.key
+        store.customMinutes = customMinutes
+        store.customIncrement = customIncrement
     }
 
     private fun startGame() {
