@@ -1,7 +1,7 @@
 # Third-party assets
 
-Gambit ships two sets of artwork that come from established, professionally maintained
-projects. Both are used unmodified; nothing was redrawn by hand.
+Gambit ships artwork that comes from established, professionally maintained projects,
+plus one converted 3D piece mesh. Nothing was redrawn by hand.
 
 ## Interface icons — Lucide
 
@@ -43,6 +43,40 @@ Settings screen; the surrounding application code is not a derivative of it.
 The Settings screen offers two renderings of this one set: *Classic* draws the files as
 they are, *Soft* applies a colour matrix (a contrast lift) when the piece is rasterised.
 No shape is redrawn or replaced.
+
+## 3D knight mesh — Staunton-Pieces
+
+`app/src/main/resources/knight.bin`
+
+- Set: [clarkerubber/Staunton-Pieces](https://github.com/clarkerubber/Staunton-Pieces)
+- Source file: `Source/Staunton/Knight/Knight.STL`
+- Converted to a compact mesh with welded vertices, smooth vertex normals and 16-bit
+  indices, scaled to the board's piece units and facing the board's forward direction.
+- Licence: MIT.
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2014 clarkerubber
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Fonts
 

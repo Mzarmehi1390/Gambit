@@ -6,14 +6,16 @@ import com.gambit.chess.game.KNIGHT
 import com.gambit.chess.game.PAWN
 import com.gambit.chess.game.QUEEN
 import com.gambit.chess.game.ROOK
+import java.io.BufferedInputStream
+import java.io.DataInputStream
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * The six Staunton pieces as real volumes. Five of them are surfaces of revolution built
- * from a profile of (radius, height) pairs; the knight is a tube swept along a curved
- * spine with separate ears, eyes and a mane crest. The unit is one board square, the base
- * sits on y = 0 and the piece faces -Z.
+ * from a profile of (radius, height) pairs; the knight uses a prebuilt Staunton mesh from
+ * an open-source set (with the swept mesh kept as a fallback). The unit is one board
+ * square, the base sits on y = 0 and the piece faces -Z.
  *
  * Every turned profile carries collars, beads and grooves that catch the light, and the
  * crowns carry their own balls and battlements, so every piece is recognisable at a glance
@@ -264,12 +266,50 @@ object Pieces {
 
     fun build(type: Int): MeshData {
         synchronized(lock) { cache[type]?.let { return it } }
-        val mesh = buildMesh(type)
+        val mesh = if (type == KNIGHT) loadKnightMesh() ?: buildMesh(type) else buildMesh(type)
         synchronized(lock) {
             val existing = cache[type]
             if (existing != null) return existing
             cache[type] = mesh
             return mesh
+        }
+    }
+
+    /**
+     * Reads the bundled Staunton knight mesh: positions, unit normals and 16 bit indices,
+     * all big-endian. The resource lives on the classpath, so it works on the device and in
+     * the JVM tests alike; a missing or damaged file falls back to the swept mesh.
+     */
+    private fun loadKnightMesh(): MeshData? {
+        return try {
+            val stream = Pieces::class.java.getResourceAsStream("/knight.bin") ?: return null
+            DataInputStream(BufferedInputStream(stream)).use { input ->
+                val magic = ByteArray(4)
+                input.readFully(magic)
+                if (magic.toString(Charsets.US_ASCII) != "GKN1") return null
+                val vertexCount = input.readInt()
+                val indexCount = input.readInt()
+                if (vertexCount <= 0 || vertexCount > 65535) return null
+                if (indexCount <= 0 || indexCount > 196605 || indexCount % 3 != 0) return null
+                val vertices = FloatArray(vertexCount * MeshData.FLOATS)
+                for (i in 0 until vertexCount) {
+                    val base = i * MeshData.FLOATS
+                    vertices[base] = input.readFloat()
+                    vertices[base + 1] = input.readFloat()
+                    vertices[base + 2] = input.readFloat()
+                    vertices[base + 3] = input.readFloat()
+                    vertices[base + 4] = input.readFloat()
+                    vertices[base + 5] = input.readFloat()
+                    vertices[base + 6] = 1f
+                    vertices[base + 7] = 1f
+                    vertices[base + 8] = 1f
+                    vertices[base + 9] = 1f
+                }
+                val indices = ShortArray(indexCount) { input.readUnsignedShort().toShort() }
+                MeshData(vertices, indices)
+            }
+        } catch (t: Throwable) {
+            null
         }
     }
 

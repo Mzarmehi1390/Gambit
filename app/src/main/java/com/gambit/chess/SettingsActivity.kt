@@ -196,8 +196,9 @@ class SettingsActivity : Activity() {
                     "tactics, a 2D and a 3D board and a local library.\n\n" +
                     "Gambit 1.0 · works offline · no account, no ads, no tracking.\n\n" +
                     "Pieces — Cburnett Staunton set, CC BY-SA 3.0.\n" +
+                    "3D knight — clarkerubber Staunton-Pieces, MIT.\n" +
                     "Icons — Lucide, ISC.\n" +
-                    "Both converted from their official SVG sources.",
+                    "Converted from their official sources.",
                 10f,
                 Palette.textDim,
                 "sans-serif",
