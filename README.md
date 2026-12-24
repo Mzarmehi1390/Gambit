@@ -57,11 +57,16 @@ from the set.
 
 **Interface** — tap or drag pieces, legal-move dots, last-move and check highlights,
 animated moves, in-board promotion picker, hint arrow, undo, board flip, captured pieces
-with material count and a result card. The result card's Swap sides button starts a
-rematch with the same opponent, difficulty and time control but the other colour — the
-board flipped in a two-player game. A Coordinates switch in the Settings screen hides or
-shows the file and rank letters along the edge of the 2D board; the choice is stored on
-the device and the board repaints as soon as the switch changes.
+with material count and a result card. The 2D board is drawn as crafted furniture: pieces
+carry soft gradient shading, crisp outlines and a real drop shadow on their squares and
+while dragged; the board has a bevelled frame, an inner shadow and finer wood, marble and
+obsidian grain; the selected square, legal moves and the last move glow and breathe as
+rings instead of flat colour blocks, and the captured rows and the promotion picker follow
+the same piece art. The result card's Swap sides button starts a rematch with the same
+opponent, difficulty and time control but the other colour — the board flipped in a
+two-player game. A Coordinates switch in the Settings screen hides or shows the file and
+rank letters along the edge of the 2D board; the choice is stored on the device and the
+board repaints as soon as the switch changes.
 
 **3D board** — the cube button in the game header swaps the board for an OpenGL ES
 rendering of the same position: a lit board with a bevelled frame and volumetric Staunton

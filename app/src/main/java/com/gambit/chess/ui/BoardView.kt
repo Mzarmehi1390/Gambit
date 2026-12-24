@@ -116,16 +116,22 @@ class BoardView @JvmOverloads constructor(
     }
     private val boardPath = Path()
     private val rect = RectF()
+    private val tileRect = RectF()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    // Squares and the sheen never change while the board keeps its size, so they are
+    // Squares and finishes never change while the board keeps its size, so they are
     // rendered once into a bitmap instead of being painted again on every frame.
     private var boardCache: Bitmap? = null
     private var cacheSpan = 0f
 
     private val checkGlow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var glowSquare = -1
-    private var glowCell = 0f
+    private var windowVisible = true
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        windowVisible = visibility == View.VISIBLE
+        if (windowVisible) invalidate()
+    }
 
     private val hintPath = Path()
     private var hintPathKey = Long.MIN_VALUE
@@ -216,31 +222,40 @@ class BoardView @JvmOverloads constructor(
         val st = state ?: return
         if (width == 0 || height == 0) return
         layoutGeometry()
+        if (cell <= 0f) return
 
-        val corner = cell * 0.075f
-
-        paint.color = Color.argb(80, 0, 0, 0)
-        rect.set(ox + cell * 0.02f, oy + cell * 0.16f, ox + span, oy + span + cell * 0.16f)
-        canvas.drawRoundRect(rect, corner, corner, paint)
+        val corner = cell * 0.07f
+        val lip = min(context.dp(3f), min(ox, oy).coerceAtLeast(0f))
+        drawFrame(canvas, corner, lip)
 
         rect.set(ox, oy, ox + span, oy + span)
         boardPath.reset()
         boardPath.addRoundRect(rect, corner, corner, Path.Direction.CW)
 
+        val now = SystemClock.uptimeMillis()
+        val moving = Motion.enabled(context)
+        val pulse = if (moving) (0.5 + 0.5 * Math.sin(now / 520.0)).toFloat() else 0.5f
+
         canvas.save()
         canvas.clipPath(boardPath)
         drawBoardSurface(canvas)
-        drawHighlights(canvas, st)
+        drawHighlights(canvas, st, pulse)
         if (showCoordinates) drawCoordinates(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
+        drawMoveMarkers(canvas, st, pulse)
         canvas.restore()
 
+        // The crisp seam where the squares sit inside the frame.
         rect.set(ox, oy, ox + span, oy + span)
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = context.dp(1f)
-        stroke.color = Color.argb(48, 255, 255, 255)
+        stroke.color = Color.argb(84, 0, 0, 0)
         canvas.drawRoundRect(rect, corner, corner, stroke)
+        rect.inset(context.dp(1f), context.dp(1f))
+        stroke.strokeWidth = context.dp(0.8f)
+        stroke.color = Color.argb(34, 255, 255, 255)
+        canvas.drawRoundRect(rect, corner - context.dp(0.5f), corner - context.dp(0.5f), stroke)
 
         if (promoOptions.isNotEmpty()) drawPromotion(canvas, st)
 
@@ -268,11 +283,83 @@ class BoardView @JvmOverloads constructor(
         if (dragging && dragSq >= 0) {
             val piece = st.board[dragSq]
             if (piece != EMPTY) {
-                paint.color = Color.argb(60, 0, 0, 0)
-                canvas.drawCircle(dragX, dragY + cell * 0.16f, cell * 0.34f, paint)
-                PieceArt.draw(canvas, piece, dragX, dragY, cell * 1.04f)
+                // A lifted piece throws a wider, softer shadow, clear of its base.
+                PieceArt.drawShadow(
+                    canvas,
+                    dragX + cell * 0.01f,
+                    dragY + cell * 0.32f,
+                    cell * 0.86f,
+                    cell * 0.26f,
+                    122
+                )
+                PieceArt.draw(canvas, piece, dragX, dragY, cell * 1.06f, 255, false)
             }
         }
+
+        if (moving && windowVisible && isAttachedToWindow &&
+            (selected >= 0 || lastFrom >= 0 || st.inCheck(st.side))
+        ) {
+            postInvalidateDelayed(HIGHLIGHT_FRAME_MS)
+        }
+    }
+
+    /** The bevelled frame the board sits in: a soft shadow, a lit lip and a dark seam. */
+    private fun drawFrame(canvas: Canvas, corner: Float, lip: Float) {
+        val left = ox - lip
+        val top = oy - lip
+        val right = ox + span + lip
+        val bottom = oy + span + lip
+        val radius = corner + lip * 0.6f
+
+        // The whole board casts a soft shadow onto the page behind it.
+        paint.shader = null
+        paint.color = Color.argb(96, 0, 0, 0)
+        val drop = lip * 0.7f + context.dp(1.4f)
+        rect.set(left + lip * 0.2f, top + drop, right - lip * 0.2f, bottom + drop)
+        canvas.drawRoundRect(rect, radius, radius, paint)
+
+        // The frame takes its colour from the board palette, darker than the squares.
+        val base = theme.dark
+        val lit = mix(base, Color.WHITE, 0.34f)
+        val mid = mix(base, Color.BLACK, 0.34f)
+        val deep = mix(base, Color.BLACK, 0.66f)
+        rect.set(left, top, right, bottom)
+        paint.shader = LinearGradient(
+            left, top, right, bottom,
+            intArrayOf(lit, mid, deep),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
+
+        // The bevel: light on the upper-left edge, shadow on the lower-right.
+        val inset = lip * 0.24f
+        rect.set(left + inset, top + inset, right - inset, bottom - inset)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = lip * 0.42f
+        stroke.shader = LinearGradient(
+            left, top, right, bottom,
+            intArrayOf(Color.argb(138, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(130, 0, 0, 0)),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, radius - inset, radius - inset, stroke)
+        stroke.shader = null
+
+        // The bright inner lip that overhangs the squares.
+        rect.set(ox - lip * 0.2f, oy - lip * 0.2f, ox + span + lip * 0.2f, oy + span + lip * 0.2f)
+        stroke.strokeWidth = (lip * 0.32f).coerceAtLeast(1f)
+        stroke.color = Color.argb(120, 255, 255, 255)
+        canvas.drawRoundRect(rect, radius - lip * 0.35f, radius - lip * 0.35f, stroke)
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt().coerceIn(0, 255)
+        val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt().coerceIn(0, 255)
+        val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, bl)
     }
 
     private fun drawBoardSurface(canvas: Canvas) {
@@ -284,7 +371,9 @@ class BoardView @JvmOverloads constructor(
             c.translate(-ox, -oy)
             drawSquares(c)
             drawFinish(c)
+            drawTileBevel(c)
             drawSheen(c)
+            drawInnerShadow(c)
             boardCache = cache
             cacheSpan = span
         }
@@ -300,136 +389,386 @@ class BoardView @JvmOverloads constructor(
             Material.WOOD -> drawWood(canvas)
             Material.MARBLE -> drawMarble(canvas)
             Material.OBSIDIAN -> drawGloss(canvas)
-            else -> Unit
+            Material.CERAMIC -> drawCeramic(canvas)
+            else -> drawIvory(canvas)
         }
     }
 
+    /** Flowing wood grain, a warm wash and the odd knot, different on every square. */
     private fun drawWood(canvas: Canvas) {
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeWidth = cell * 0.018f
         for (sq in 0..63) {
             val left = squareLeft(sq)
             val top = squareTop(sq)
-            val seed = (sq * 37 + (sq shr 3) * 11) % 7
-            // Each square starts its grain at a different height, so the lines do not
-            // line up into stripes across the row.
-            val shift = ((seed % 5) - 2) * cell * 0.045f
-            for (k in 0 until 3) {
-                val y = top + cell * (0.2f + k * 0.3f) + shift + cell * 0.02f * ((seed + k) % 3)
-                stroke.color = Color.argb(12 + k * 4, 46, 28, 12)
+            val seed = (sq * 37 + (sq shr 3) * 11) % 11
+            if (seed % 3 == 0) {
+                paint.color = Color.argb(9 + (seed % 4) * 3, 92, 58, 26)
+                canvas.drawRect(left, top, left + cell, top + cell, paint)
+            }
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            for (k in 0 until 4) {
+                val shift = (((seed + k * 3) % 5) - 2) * cell * 0.05f
+                val y = top + cell * (0.13f + k * 0.24f) + shift
+                val wave = cell * (0.042f + 0.028f * ((seed + k) % 3))
+                val dir = if ((seed + k) % 2 == 0) 1f else -1f
+                stroke.strokeWidth = cell * (0.008f + 0.006f * ((seed + k) % 2))
+                stroke.color = Color.argb(14 + k * 4, 42, 25, 10)
                 finishPath.reset()
-                finishPath.moveTo(left + cell * 0.04f, y)
-                finishPath.quadTo(
-                    left + cell * 0.5f,
-                    y + cell * 0.06f * (((seed + k) % 2) * 2 - 1),
-                    left + cell * 0.96f,
-                    y
+                finishPath.moveTo(left - cell * 0.04f, y)
+                finishPath.cubicTo(
+                    left + cell * 0.3f, y + wave * dir,
+                    left + cell * 0.68f, y - wave * dir,
+                    left + cell * 1.04f, y + wave * 0.35f
                 )
+                canvas.drawPath(finishPath, stroke)
+            }
+            if (seed % 4 == 0) {
+                val kx = left + cell * (0.28f + 0.1f * (seed % 4))
+                val ky = top + cell * (0.36f + 0.08f * ((seed + 1) % 4))
+                for (r in 0 until 2) {
+                    stroke.strokeWidth = cell * (0.012f - r * 0.004f)
+                    stroke.color = Color.argb(20 - r * 7, 42, 25, 10)
+                    canvas.drawOval(
+                        kx - cell * (0.10f - r * 0.03f),
+                        ky - cell * (0.034f - r * 0.01f),
+                        kx + cell * (0.10f - r * 0.03f),
+                        ky + cell * (0.034f - r * 0.01f),
+                        stroke
+                    )
+                }
+            }
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
+    }
+
+    /** Soft clouds and two weights of flowing veins through the stone. */
+    private fun drawMarble(canvas: Canvas) {
+        for (sq in 0..63) {
+            val left = squareLeft(sq)
+            val top = squareTop(sq)
+            val seed = (sq * 23 + (sq shr 3) * 7) % 9
+            paint.shader = RadialGradient(
+                left + cell * (0.25f + 0.1f * (seed % 4)),
+                top + cell * (0.3f + 0.12f * (seed % 3)),
+                cell * 0.75f,
+                intArrayOf(Color.argb(10 + (seed % 3) * 3, 130, 142, 156), Color.argb(0, 130, 142, 156)),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(left, top, left + cell, top + cell, paint)
+        }
+        paint.shader = null
+
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        for (pass in 0 until 2) {
+            val count = if (pass == 0) 6 else 10
+            stroke.strokeWidth = if (pass == 0) cell * 0.03f else cell * 0.012f
+            for (i in 0 until count) {
+                var x = ox + span * ((i + 0.3f) / count)
+                var y = oy - cell * 0.1f
+                finishPath.reset()
+                finishPath.moveTo(x, y)
+                var step = 0
+                while (y < oy + span + cell * 0.1f) {
+                    val swing = cell * ((if ((i + step) % 2 == 0) 0.42f else -0.34f) * (0.6f + 0.12f * pass))
+                    val nx = (x + swing).coerceIn(ox - cell * 0.1f, ox + span + cell * 0.1f)
+                    val ny = y + cell * 0.62f
+                    val cx = (x + nx) / 2f + swing * 0.35f
+                    finishPath.quadTo(cx, (y + ny) / 2f, nx, ny)
+                    x = nx
+                    y = ny
+                    step++
+                }
+                stroke.color = if (pass == 0) {
+                    Color.argb(24 + (i % 3) * 8, 110, 122, 136)
+                } else {
+                    Color.argb(14 + (i % 3) * 5, 148, 160, 174)
+                }
                 canvas.drawPath(finishPath, stroke)
             }
         }
         stroke.strokeCap = Paint.Cap.BUTT
     }
 
-    private fun drawMarble(canvas: Canvas) {
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeWidth = cell * 0.03f
-        for (i in 0 until 7) {
-            finishPath.reset()
-            var x = ox + span * (0.05f + i * 0.16f)
-            var y = oy
-            finishPath.moveTo(x, y)
-            var step = 0
-            while (y < oy + span) {
-                val nx = (x + cell * (0.35f * (((i + step) % 3) - 1))).coerceIn(ox, ox + span)
-                val ny = y + cell * 0.85f
-                finishPath.lineTo(nx, ny)
-                x = nx
-                y = ny
-                step++
-            }
-            stroke.color = Color.argb(16 + (i % 3) * 6, 106, 118, 130)
-            canvas.drawPath(finishPath, stroke)
-        }
-        stroke.strokeCap = Paint.Cap.BUTT
-    }
-
+    /** Dark glass: a deep sheen, two streaks and a corner glare like polished stone. */
     private fun drawGloss(canvas: Canvas) {
         paint.shader = LinearGradient(
-            ox, oy, ox + span * 0.7f, oy + span,
-            intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(26, 0, 0, 0)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            ox, oy, ox + span, oy + span,
+            intArrayOf(Color.argb(54, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(40, 0, 0, 0)),
+            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + span, oy + span, paint)
+
+        paint.shader = LinearGradient(
+            ox + span * 0.05f, oy,
+            ox + span * 0.55f, oy + span,
+            intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(30, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + span, oy + span, paint)
+
+        paint.shader = LinearGradient(
+            ox + span * 0.45f, oy + span * 0.1f,
+            ox + span * 0.85f, oy + span,
+            intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(18, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + span, oy + span, paint)
+
+        paint.shader = RadialGradient(
+            ox + span * 0.16f, oy + span * 0.12f, span * 0.55f,
+            intArrayOf(Color.argb(46, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(ox, oy, ox + span, oy + span, paint)
         paint.shader = null
     }
 
+    /** Fine chalky speckle, the same on every repaint. */
+    private fun drawCeramic(canvas: Canvas) {
+        for (sq in 0..63) {
+            val left = squareLeft(sq)
+            val top = squareTop(sq)
+            var seed = (sq * 2654435761L) and 0x7FFFFFFF
+            for (i in 0 until 9) {
+                seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFF
+                val fx = (seed % 1000).toFloat() / 1000f
+                seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFF
+                val fy = (seed % 1000).toFloat() / 1000f
+                val r = cell * (0.012f + 0.016f * ((seed shr 8) % 3).toFloat() / 2f)
+                paint.color = if ((seed shr 12) % 2 == 0) {
+                    Color.argb(16, 255, 255, 255)
+                } else {
+                    Color.argb(12, 0, 0, 0)
+                }
+                canvas.drawCircle(left + cell * fx, top + cell * fy, r, paint)
+            }
+        }
+    }
+
+    /** Warm shell banding for ivory: soft diagonal light and a fine curved line. */
+    private fun drawIvory(canvas: Canvas) {
+        for (sq in 0..63) {
+            val left = squareLeft(sq)
+            val top = squareTop(sq)
+            val seed = (sq * 17 + (sq shr 3) * 5) % 5
+            paint.shader = LinearGradient(
+                left, top, left + cell, top + cell,
+                intArrayOf(Color.argb(10, 255, 246, 226), Color.argb(0, 255, 246, 226), Color.argb(9, 90, 62, 34)),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(left, top, left + cell, top + cell, paint)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = cell * 0.012f
+            stroke.color = Color.argb(10, 120, 86, 48)
+            finishPath.reset()
+            val y = top + cell * (0.3f + seed * 0.12f)
+            finishPath.moveTo(left, y)
+            finishPath.cubicTo(left + cell * 0.35f, y - cell * 0.08f, left + cell * 0.65f, y + cell * 0.08f, left + cell, y)
+            canvas.drawPath(finishPath, stroke)
+        }
+        paint.shader = null
+        stroke.strokeCap = Paint.Cap.BUTT
+    }
+
+    /** A faint bevel and seam on every square, so the board reads as individual tiles. */
+    private fun drawTileBevel(canvas: Canvas) {
+        for (sq in 0..63) {
+            val l = squareLeft(sq)
+            val t = squareTop(sq)
+            val r = l + cell
+            val b = t + cell
+            paint.shader = LinearGradient(
+                l, t, r, b,
+                intArrayOf(Color.argb(20, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(24, 0, 0, 0)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(l, t, r, b, paint)
+            paint.shader = null
+            val inset = cell * 0.025f
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = (cell * 0.012f).coerceAtLeast(1f)
+            stroke.color = Color.argb(22, 255, 255, 255)
+            canvas.drawLine(l + inset, t + inset, r - inset, t + inset, stroke)
+            canvas.drawLine(l + inset, t + inset, l + inset, b - inset, stroke)
+            stroke.color = Color.argb(28, 0, 0, 0)
+            canvas.drawLine(l + inset, b - inset, r - inset, b - inset, stroke)
+            canvas.drawLine(r - inset, t + inset, r - inset, b - inset, stroke)
+        }
+    }
+
     private fun drawSquares(canvas: Canvas) {
         for (sq in 0..63) {
             val light = ((sq shr 3) + (sq and 7)) % 2 == 1
-            paint.color = if (light) theme.light else theme.dark
+            val base = if (light) theme.light else theme.dark
+            val tone = (((sq * 7 + (sq shr 3) * 5) % 5) - 2) * 0.012f
+            paint.color = mix(base, if (tone >= 0f) Color.WHITE else Color.BLACK, kotlin.math.abs(tone))
             val l = squareLeft(sq)
             val t = squareTop(sq)
             canvas.drawRect(l, t, l + cell, t + cell, paint)
         }
     }
 
-    private fun drawHighlights(canvas: Canvas, st: GameState) {
+    /** A shadow under the frame lip and a soft rim of light on the far edges. */
+    private fun drawInnerShadow(canvas: Canvas) {
+        val edge = cell * 0.55f
+        paint.shader = LinearGradient(
+            0f, oy, 0f, oy + edge,
+            Color.argb(96, 0, 0, 0), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + span, oy + edge, paint)
+        paint.shader = LinearGradient(
+            ox, 0f, ox + edge * 0.8f, 0f,
+            Color.argb(64, 0, 0, 0), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy, ox + edge * 0.8f, oy + span, paint)
+        paint.shader = LinearGradient(
+            0f, oy + span, 0f, oy + span - edge * 0.6f,
+            Color.argb(34, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox, oy + span - edge * 0.6f, ox + span, oy + span, paint)
+        paint.shader = LinearGradient(
+            ox + span, 0f, ox + span - edge * 0.5f, 0f,
+            Color.argb(24, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(ox + span - edge * 0.5f, oy, ox + span, oy + span, paint)
+        paint.shader = null
+    }
+
+    private fun drawHighlights(canvas: Canvas, st: GameState, pulse: Float) {
+        // The last move: two soft amber glows with a thin ring, breathing slowly.
         if (lastFrom >= 0) {
-            paint.color = theme.mark
-            canvas.drawRect(squareLeft(lastFrom), squareTop(lastFrom), squareLeft(lastFrom) + cell, squareTop(lastFrom) + cell, paint)
-            canvas.drawRect(squareLeft(lastTo), squareTop(lastTo), squareLeft(lastTo) + cell, squareTop(lastTo) + cell, paint)
+            glowSquare(canvas, lastFrom, pulse, 50f + 20f * pulse)
+            glowSquare(canvas, lastTo, pulse, 66f + 28f * pulse)
         }
 
         if (st.inCheck(st.side)) {
             val ks = st.kingSquare(st.side)
-            if (glowSquare != ks || glowCell != cell) {
-                val gx = centerX(ks)
-                val gy = centerY(ks)
-                checkGlow.shader = RadialGradient(
-                    gx, gy, cell * 0.72f,
-                    intArrayOf(Color.argb(150, 238, 88, 60), Color.argb(0, 238, 88, 60)),
-                    null, Shader.TileMode.CLAMP
-                )
-                glowSquare = ks
-                glowCell = cell
-            }
-            canvas.drawCircle(centerX(ks), centerY(ks), cell * 0.72f, checkGlow)
+            val cx = centerX(ks)
+            val cy = centerY(ks)
+            val radius = cell * (0.72f + 0.05f * pulse)
+            checkGlow.shader = RadialGradient(
+                cx, cy, radius,
+                intArrayOf(Color.argb((150 + 60 * pulse).toInt(), 238, 88, 60), Color.argb(0, 238, 88, 60)),
+                null, Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, radius, checkGlow)
+            checkGlow.shader = null
         }
 
-        if (selected >= 0) {
-            val l = squareLeft(selected)
-            val t = squareTop(selected)
-            rect.set(l, t, l + cell, t + cell)
-            paint.color = theme.mark
-            canvas.drawRect(rect, paint)
-            stroke.style = Paint.Style.STROKE
-            stroke.strokeWidth = context.dp(2.4f)
-            stroke.color = Palette.accent
-            canvas.drawRect(l + context.dp(1.6f), t + context.dp(1.6f), l + cell - context.dp(1.6f), t + cell - context.dp(1.6f), stroke)
-        }
+        if (selected >= 0) drawSelected(canvas, selected, pulse)
+    }
 
-        if (selected >= 0) {
-            for (m in targetMoves) {
-                val to = Mv.to(m)
-                val cx = centerX(to)
-                val cy = centerY(to)
-                val occupied = st.board[to] != EMPTY || Mv.flag(m) == Mv.EN_PASSANT
-                if (occupied) {
-                    stroke.style = Paint.Style.STROKE
-                    stroke.strokeWidth = cell * 0.075f
-                    stroke.color = Color.argb(210, 242, 178, 74)
-                    canvas.drawCircle(cx, cy, cell * 0.42f, stroke)
-                } else {
-                    paint.color = Color.argb(150, 30, 40, 34)
-                    canvas.drawCircle(cx, cy, cell * 0.13f, paint)
-                    paint.color = Color.argb(90, 242, 178, 74)
-                    canvas.drawCircle(cx, cy, cell * 0.095f, paint)
-                }
+    /** The legal move markers sit above the pieces so a capture ring reads cleanly. */
+    private fun drawMoveMarkers(canvas: Canvas, st: GameState, pulse: Float) {
+        if (selected < 0) return
+        for (m in targetMoves) {
+            val to = Mv.to(m)
+            val occupied = st.board[to] != EMPTY || Mv.flag(m) == Mv.EN_PASSANT
+            if (occupied) {
+                drawCaptureTarget(canvas, to, pulse)
+            } else {
+                drawMoveTarget(canvas, to, pulse)
             }
         }
+    }
+
+    /** One glowing square of the last move: a rounded pool of amber with a fine ring. */
+    private fun glowSquare(canvas: Canvas, sq: Int, pulse: Float, alpha: Float) {
+        val l = squareLeft(sq)
+        val t = squareTop(sq)
+        val cx = l + cell / 2f
+        val cy = t + cell / 2f
+        val a = alpha.toInt().coerceIn(0, 255)
+        tileRect.set(l + cell * 0.02f, t + cell * 0.02f, l + cell * 0.98f, t + cell * 0.98f)
+        paint.shader = RadialGradient(
+            cx, cy, cell * 0.82f,
+            intArrayOf(Color.argb(a, 242, 178, 74), Color.argb(a / 2, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, paint)
+        paint.shader = null
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = context.dp(1.2f).coerceAtLeast(1f)
+        stroke.color = Color.argb((104 + 56 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
+        tileRect.inset(cell * 0.045f, cell * 0.045f)
+        canvas.drawRoundRect(tileRect, cell * 0.13f, cell * 0.13f, stroke)
+    }
+
+    /** The selected square: a warm pool of light, a soft halo and a crisp inner ring. */
+    private fun drawSelected(canvas: Canvas, sq: Int, pulse: Float) {
+        val l = squareLeft(sq)
+        val t = squareTop(sq)
+        val cx = l + cell / 2f
+        val cy = t + cell / 2f
+        tileRect.set(l + cell * 0.03f, t + cell * 0.03f, l + cell * 0.97f, t + cell * 0.97f)
+        paint.shader = RadialGradient(
+            cx, cy, cell * 0.80f,
+            intArrayOf(
+                Color.argb((84 + 30 * pulse).toInt(), 255, 208, 120),
+                Color.argb(28, 242, 178, 74),
+                Color.argb(0, 242, 178, 74)
+            ),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(tileRect, cell * 0.17f, cell * 0.17f, paint)
+        paint.shader = null
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = cell * 0.085f
+        stroke.color = Color.argb((60 + 46 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
+        canvas.drawRoundRect(tileRect, cell * 0.17f, cell * 0.17f, stroke)
+        stroke.strokeWidth = cell * 0.040f
+        stroke.color = Color.argb(240, 255, 208, 120)
+        tileRect.inset(cell * 0.028f, cell * 0.028f)
+        canvas.drawRoundRect(tileRect, cell * 0.15f, cell * 0.15f, stroke)
+    }
+
+    /** A quiet square a piece can move to: a pulsing halo, a ring and a bright core. */
+    private fun drawMoveTarget(canvas: Canvas, sq: Int, pulse: Float) {
+        val cx = centerX(sq)
+        val cy = centerY(sq)
+        val halo = cell * (0.34f + 0.04f * pulse)
+        paint.shader = RadialGradient(
+            cx, cy, halo,
+            intArrayOf(Color.argb((96 + 40 * pulse).toInt().coerceIn(0, 255), 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, halo, paint)
+        paint.shader = null
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = cell * 0.045f
+        stroke.color = Color.argb((150 + 70 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
+        canvas.drawCircle(cx, cy, cell * (0.155f + 0.012f * pulse), stroke)
+        paint.color = Color.argb(242, 242, 178, 74)
+        canvas.drawCircle(cx, cy, cell * (0.115f + 0.012f * pulse), paint)
+        paint.color = Color.argb(115, 255, 245, 220)
+        canvas.drawCircle(cx - cell * 0.03f, cy - cell * 0.03f, cell * 0.035f, paint)
+    }
+
+    /** A capture target: a larger pulsing ring and halo around the piece to take. */
+    private fun drawCaptureTarget(canvas: Canvas, sq: Int, pulse: Float) {
+        val cx = centerX(sq)
+        val cy = centerY(sq)
+        val halo = cell * (0.48f + 0.03f * pulse)
+        paint.shader = RadialGradient(
+            cx, cy, halo,
+            intArrayOf(Color.argb((84 + 36 * pulse).toInt().coerceIn(0, 255), 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, halo, paint)
+        paint.shader = null
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = cell * 0.062f
+        stroke.color = Color.argb((220 + 30 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
+        canvas.drawCircle(cx, cy, cell * (0.40f + 0.018f * pulse), stroke)
+        stroke.strokeWidth = cell * 0.022f
+        stroke.color = Color.argb((120 + 60 * pulse).toInt().coerceIn(0, 255), 255, 214, 130)
+        canvas.drawCircle(cx, cy, cell * (0.47f + 0.02f * pulse), stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
     }
 
     private fun drawCoordinates(canvas: Canvas) {
@@ -495,40 +834,82 @@ class BoardView @JvmOverloads constructor(
     }
 
     private fun drawPieces(canvas: Canvas, st: GameState) {
+        // Every piece casts a soft contact shadow first, so no shadow lands on a piece.
         for (sq in 0..63) {
             val piece = st.board[sq]
             if (piece == EMPTY) continue
             if (animating && sq == animTo) continue
             if (dragging && sq == dragSq) continue
             if (selected == sq && dragging) continue
-            PieceArt.draw(canvas, piece, centerX(sq), centerY(sq), cell * 0.96f)
+            PieceArt.drawShadow(
+                canvas,
+                centerX(sq),
+                centerY(sq) + cell * 0.385f,
+                cell * 0.62f,
+                cell * 0.15f,
+                106
+            )
+        }
+        for (sq in 0..63) {
+            val piece = st.board[sq]
+            if (piece == EMPTY) continue
+            if (animating && sq == animTo) continue
+            if (dragging && sq == dragSq) continue
+            if (selected == sq && dragging) continue
+            PieceArt.draw(canvas, piece, centerX(sq), centerY(sq), cell * 0.96f, 255, false)
         }
     }
 
     private fun drawPromotion(canvas: Canvas, st: GameState) {
-        paint.color = Color.argb(175, 5, 9, 14)
+        paint.shader = null
+        paint.color = Color.argb(165, 5, 9, 14)
         canvas.drawRect(ox, oy, ox + span, oy + span, paint)
 
         val pw = cell * 4.3f
         val ph = cell * 1.2f
         val px = ox + (span - pw) / 2f
         val py = oy + (span - ph) / 2f
-        rect.set(px, py, px + pw, py + ph)
+        val radius = ph * 0.32f
 
-        paint.color = Palette.cardHi
-        canvas.drawRoundRect(rect, ph * 0.3f, ph * 0.3f, paint)
+        // The picker floats over the board with its own shadow and a bevelled rim.
+        rect.set(px - cell * 0.04f, py + cell * 0.10f, px + pw + cell * 0.04f, py + ph + cell * 0.14f)
+        paint.color = Color.argb(110, 0, 0, 0)
+        canvas.drawRoundRect(rect, radius * 1.05f, radius * 1.05f, paint)
+
+        rect.set(px, py, px + pw, py + ph)
+        paint.shader = LinearGradient(
+            px, py, px, py + ph,
+            intArrayOf(mix(Palette.cardHi, Color.WHITE, 0.10f), mix(Palette.card, Color.BLACK, 0.18f)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
+
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = context.dp(1.4f)
-        stroke.color = Color.argb(140, 242, 178, 74)
-        canvas.drawRoundRect(rect, ph * 0.3f, ph * 0.3f, stroke)
+        stroke.color = Color.argb(160, 242, 178, 74)
+        canvas.drawRoundRect(rect, radius, radius, stroke)
+        stroke.strokeWidth = context.dp(0.8f)
+        stroke.color = Color.argb(70, 255, 255, 255)
+        rect.inset(context.dp(2f), context.dp(2f))
+        canvas.drawRoundRect(rect, radius - context.dp(1.5f), radius - context.dp(1.5f), stroke)
 
         promoRects.clear()
         val step = pw / 4f
         for (i in 0..3) {
             val left = px + step * i
             promoRects.add(RectF(left, py, left + step, py + ph))
+            if (i > 0) {
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = context.dp(0.8f)
+                stroke.color = Color.argb(46, 255, 255, 255)
+                canvas.drawLine(left, py + ph * 0.22f, left, py + ph * 0.78f, stroke)
+            }
             val m = promoOptions.getOrNull(i) ?: continue
-            PieceArt.draw(canvas, Mv.promo(m) or st.side, left + step / 2f, py + ph / 2f, ph * 0.82f, 255, false)
+            val cx = left + step / 2f
+            val cy = py + ph / 2f
+            PieceArt.drawShadow(canvas, cx, cy + ph * 0.30f, ph * 0.52f, ph * 0.12f, 90)
+            PieceArt.draw(canvas, Mv.promo(m) or st.side, cx, cy, ph * 0.86f, 255, false)
         }
     }
 
@@ -647,5 +1028,10 @@ class BoardView @JvmOverloads constructor(
         promoRects.clear()
         invalidate()
         return true
+    }
+
+    private companion object {
+        /** About twenty-five frames a second for the slow glows: plenty for a breath. */
+        const val HIGHLIGHT_FRAME_MS = 40L
     }
 }
