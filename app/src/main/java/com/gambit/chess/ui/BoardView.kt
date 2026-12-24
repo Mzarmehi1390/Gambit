@@ -536,7 +536,7 @@ class BoardView @JvmOverloads constructor(
                 seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFF
                 val fy = (seed % 1000).toFloat() / 1000f
                 val r = cell * (0.012f + 0.016f * ((seed shr 8) % 3).toFloat() / 2f)
-                paint.color = if ((seed shr 12) % 2 == 0) {
+                paint.color = if ((seed shr 12) % 2 == 0L) {
                     Color.argb(16, 255, 255, 255)
                 } else {
                     Color.argb(12, 0, 0, 0)
