@@ -34,6 +34,13 @@ interface BoardSurface {
      */
     fun setMarkMode(on: Boolean, onSquare: (Int) -> Unit, onArrow: (Int, Int) -> Unit) {}
 
+    /**
+     * The engine's best move for the position on the board: an accent arrow with a soft
+     * highlight on its squares, drawn apart from the player's marks. Pass negative squares
+     * to hide it. Boards that do not draw it ignore the call.
+     */
+    fun setBestMove(from: Int, to: Int) {}
+
     /** Asks for a repaint: the next frame of the canvas, or the next frame of the scene. */
     fun refresh()
 }

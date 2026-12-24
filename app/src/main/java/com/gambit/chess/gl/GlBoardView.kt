@@ -185,6 +185,11 @@ class GlBoardView @JvmOverloads constructor(
     internal var markArrows = IntArray(0)
         private set
 
+    /** The engine's best move, packed from/to, or -1 when hidden; read by the renderer. */
+    @Volatile
+    internal var bestMove = -1
+        private set
+
     private var markMode = false
     private var markSquareTapped: ((Int) -> Unit)? = null
     private var markArrowDragged: ((Int, Int) -> Unit)? = null
@@ -390,6 +395,11 @@ class GlBoardView @JvmOverloads constructor(
         markSquareTapped = if (on) onSquare else null
         markArrowDragged = if (on) onArrow else null
         markDown = -1
+        requestRender()
+    }
+
+    override fun setBestMove(from: Int, to: Int) {
+        bestMove = if (from in 0..63 && to in 0..63 && from != to) (from shl 6) or to else -1
         requestRender()
     }
 
@@ -1013,6 +1023,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var arrowHeadMesh: GlMesh? = null
     private val planColor = BoardGeometry.rgba(MINT)
     private val threatColor = BoardGeometry.rgba(CORAL)
+    private val bestColor = BoardGeometry.rgba(AMBER)
 
     /** Offscreen target, used when the profile renders above or below the screen size. */
     private var fboId = 0
@@ -1588,6 +1599,26 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             ringMesh?.draw(aPos, aNormal, aColor)
         }
 
+        // The engine's best move: a soft accent wash on its two squares, under the pieces.
+        val bestCode = view.bestMove
+        val bestFrom = if (bestCode >= 0) (bestCode ushr 6) and 63 else -1
+        val bestTo = if (bestCode >= 0) bestCode and 63 else -1
+        if (bestFrom in 0..63 && bestTo in 0..63 && bestFrom != bestTo) {
+            setMaterial(-1)
+            setGrain(0f)
+            setSpecular(0f)
+            setShininess(8f)
+            setRim(0f)
+            setBase(bestColor[0], bestColor[1], bestColor[2])
+            setAlpha(0.32f)
+            place(BoardGeometry.squareX(bestFrom), 0.0055f, BoardGeometry.squareZ(bestFrom), 0f, 0.93f)
+            markMesh?.draw(aPos, aNormal, aColor)
+            place(BoardGeometry.squareX(bestTo), 0.0055f, BoardGeometry.squareZ(bestTo), 0f, 0.93f)
+            markMesh?.draw(aPos, aNormal, aColor)
+            setAlpha(1f)
+            setBase(1f, 1f, 1f)
+        }
+
         // The player's own notes: plan (green) or threat (red) squares, under the pieces.
         val markedCells = view.markCells
         var hasMarkCells = false
@@ -1744,6 +1775,38 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
                 drawPiece(held, dragPiece.x, Motion.DRAG_LIFT, dragPiece.z, 1.08f, 1f)
             }
+        }
+
+        // The engine's best move: a wider accent arrow, drawn over the scene apart from
+        // the player's own arrows.
+        if (bestFrom in 0..63 && bestTo in 0..63 && bestFrom != bestTo) {
+            setMaterial(-1)
+            setGrain(0f)
+            setSpecular(0f)
+            setShininess(8f)
+            setRim(0f)
+            setAlpha(0.96f)
+            setBase(bestColor[0], bestColor[1], bestColor[2])
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+            val fx = BoardGeometry.squareX(bestFrom)
+            val fz = BoardGeometry.squareZ(bestFrom)
+            val tx = BoardGeometry.squareX(bestTo)
+            val tz = BoardGeometry.squareZ(bestTo)
+            val dx = tx - fx
+            val dz = tz - fz
+            val length = sqrt(dx * dx + dz * dz)
+            if (length > 0.001f) {
+                val angle = Math.toDegrees(Math.atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                if (length > 0.6f) {
+                    placeStretch(fx, 0.0105f, fz, angle, 0.16f, length - 0.55f)
+                    shaftMesh?.draw(aPos, aNormal, aColor)
+                }
+                place(tx - dx / length * 0.55f, 0.0115f, tz - dz / length * 0.55f, angle, 1.1f)
+                arrowHeadMesh?.draw(aPos, aNormal, aColor)
+            }
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+            setAlpha(1f)
+            setBase(1f, 1f, 1f)
         }
 
         // The player's own arrows, drawn over the scene so they read like notes on the board.

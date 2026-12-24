@@ -173,6 +173,10 @@ class BoardView @JvmOverloads constructor(
     private var markDown = -1
     private val markPath = Path()
 
+    private var bestFrom = -1
+    private var bestTo = -1
+    private val bestPath = Path()
+
     override fun setLastMove(from: Int, to: Int) {
         lastFrom = from
         lastTo = to
@@ -214,6 +218,12 @@ class BoardView @JvmOverloads constructor(
         markTapped = if (on) onSquare else null
         markDragged = if (on) onArrow else null
         markDown = -1
+        invalidate()
+    }
+
+    override fun setBestMove(from: Int, to: Int) {
+        bestFrom = if (from in 0..63 && to in 0..63 && from != to) from else -1
+        bestTo = if (bestFrom >= 0) to else -1
         invalidate()
     }
 
@@ -332,10 +342,12 @@ class BoardView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(boardPath)
         drawHighlights(canvas, pulse, lastEnv, checkEnv)
+        drawBestCells(canvas)
         drawMarkCells(canvas)
         if (showCoordinates) drawCoordinates(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
+        drawBestArrow(canvas)
         drawMarkArrows(canvas)
         drawMoveMarkers(canvas, st, pulse)
         canvas.restore()
@@ -1072,6 +1084,59 @@ class BoardView @JvmOverloads constructor(
         }
     }
 
+    /** The engine's best move: a soft accent wash on its two squares, under the pieces. */
+    private fun drawBestCells(canvas: Canvas) {
+        if (bestFrom !in 0..63 || bestTo !in 0..63 || bestFrom == bestTo) return
+        drawBestCell(canvas, bestFrom)
+        drawBestCell(canvas, bestTo)
+    }
+
+    private fun drawBestCell(canvas: Canvas, sq: Int) {
+        val l = squareLeft(sq)
+        val t = squareTop(sq)
+        tileRect.set(l + cell * 0.035f, t + cell * 0.035f, l + cell * 0.965f, t + cell * 0.965f)
+        paint.shader = null
+        paint.alpha = 255
+        paint.color = BEST_FILL
+        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, paint)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = context.dp(1.2f).coerceAtLeast(1f)
+        stroke.color = BEST_RING
+        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, stroke)
+    }
+
+    /** The engine's best move arrow, drawn apart from the player's own arrows. */
+    private fun drawBestArrow(canvas: Canvas) {
+        if (bestFrom !in 0..63 || bestTo !in 0..63 || bestFrom == bestTo) return
+        val fx = centerX(bestFrom)
+        val fy = centerY(bestFrom)
+        val tx = centerX(bestTo)
+        val ty = centerY(bestTo)
+        val dx = tx - fx
+        val dy = ty - fy
+        val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+        if (len < 1f) return
+        val ux = dx / len
+        val uy = dy / len
+        val head = cell * 0.34f
+        paint.shader = null
+        paint.alpha = 255
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = cell * 0.12f
+        stroke.color = BEST_LINE
+        canvas.drawLine(fx, fy, tx - ux * head * 0.85f, ty - uy * head * 0.85f, stroke)
+        val angle = Math.atan2(dy.toDouble(), dx.toDouble())
+        bestPath.reset()
+        bestPath.moveTo(tx, ty)
+        bestPath.lineTo(tx - head * Math.cos(angle - 0.5).toFloat(), ty - head * Math.sin(angle - 0.5).toFloat())
+        bestPath.lineTo(tx - head * Math.cos(angle + 0.5).toFloat(), ty - head * Math.sin(angle + 0.5).toFloat())
+        bestPath.close()
+        paint.color = BEST_LINE
+        canvas.drawPath(bestPath, paint)
+        stroke.strokeCap = Paint.Cap.BUTT
+    }
+
     /** The player's own notes: plan (green) or threat (red) squares, under the pieces. */
     private fun drawMarkCells(canvas: Canvas) {
         paint.shader = null
@@ -1338,5 +1403,8 @@ class BoardView @JvmOverloads constructor(
         val THREAT_FILL = Color.argb(90, 238, 107, 77)
         val PLAN_LINE = Color.argb(225, 90, 210, 168)
         val THREAT_LINE = Color.argb(225, 238, 107, 77)
+        val BEST_FILL = Color.argb(64, 242, 178, 74)
+        val BEST_RING = Color.argb(138, 242, 178, 74)
+        val BEST_LINE = Color.argb(240, 242, 178, 74)
     }
 }

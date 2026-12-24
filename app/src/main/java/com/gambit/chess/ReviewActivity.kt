@@ -68,6 +68,7 @@ class ReviewActivity : Activity() {
     private lateinit var accuracyText: TextView
     private lateinit var plyText: TextView
     private lateinit var markButton: TextView
+    private lateinit var bestButton: TextView
     private lateinit var chips: LinearLayout
     private lateinit var chipScroll: HorizontalScrollView
     private lateinit var progressBox: LinearLayout
@@ -84,7 +85,10 @@ class ReviewActivity : Activity() {
     private var running = false
     private var cancelled = false
     private var markMode = false
+    private var bestMode = false
     private val marksByPly = HashMap<Int, BoardMarks>()
+    private val bestComputed = HashMap<Int, Int>()
+    private val bestPending = HashSet<Int>()
     private val chipViews = ArrayList<View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -225,13 +229,23 @@ class ReviewActivity : Activity() {
             contentDescription = "Mark squares and arrows"
             setOnClickListener { toggleMark() }
         }
+        bestButton = pill("Best", false).apply {
+            contentDescription = "Show the engine's best move"
+            setOnClickListener { toggleBest() }
+        }
         plyText = label("", 11f, Palette.textDim, "monospace", 0.06f).apply { gravity = Gravity.CENTER }
         nav.addView(prev, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         nav.addView(plyText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         nav.addView(
             markButton,
-            LinearLayout.LayoutParams(dpi(86f), dpi(38f)).also {
-                it.rightMargin = dpi(8f)
+            LinearLayout.LayoutParams(dpi(76f), dpi(38f)).also {
+                it.rightMargin = dpi(6f)
+            }
+        )
+        nav.addView(
+            bestButton,
+            LinearLayout.LayoutParams(dpi(76f), dpi(38f)).also {
+                it.rightMargin = dpi(6f)
             }
         )
         nav.addView(next, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
@@ -337,14 +351,88 @@ class ReviewActivity : Activity() {
     }
 
     private fun styleMarkButton() {
-        markButton.setTextColor(if (markMode) Palette.bg else Palette.text)
-        markButton.background = rounded(
-            if (markMode) Palette.accent else Palette.cardHi,
+        styleToggleButton(
+            markButton,
+            markMode,
+            "Stop marking",
+            "Mark squares and arrows"
+        )
+    }
+
+    private fun styleToggleButton(button: TextView, active: Boolean, onDesc: String, offDesc: String) {
+        button.setTextColor(if (active) Palette.bg else Palette.text)
+        button.background = rounded(
+            if (active) Palette.accent else Palette.cardHi,
             14f,
-            if (markMode) 0 else Palette.line,
+            if (active) 0 else Palette.line,
             1f
         )
-        markButton.contentDescription = if (markMode) "Stop marking" else "Mark squares and arrows"
+        button.contentDescription = if (active) onDesc else offDesc
+    }
+
+    private fun toggleBest() {
+        bestMode = !bestMode
+        styleBestButton()
+        updateBest()
+        Motion.pulse(bestButton)
+    }
+
+    private fun styleBestButton() {
+        styleToggleButton(
+            bestButton,
+            bestMode,
+            "Hide the engine's best move",
+            "Show the engine's best move"
+        )
+    }
+
+    /**
+     * Shows the engine's best move for the position on the board. The review already has
+     * the best move for every position before a played move, so those come straight from
+     * it; the final position is asked to the engine off the main thread. The overlay is
+     * always separate from the player's marks and never changes the review.
+     */
+    private fun updateBest() {
+        if (!bestMode) {
+            board.setBestMove(-1, -1)
+            return
+        }
+        val r = review
+        val state = states.getOrNull(ply + 1)
+        if (r == null || state == null) {
+            board.setBestMove(-1, -1)
+            return
+        }
+        val atPly = ply
+        val best = if (atPly + 1 < r.moves.size) r.moves[atPly + 1].bestMove else bestComputed[atPly]
+        if (best != null) {
+            applyBestMove(best, state)
+            return
+        }
+        board.setBestMove(-1, -1)
+        if (!bestPending.add(atPly)) return
+        val snapshot = state.clone()
+        Thread {
+            val found = Analysis.bestMove(snapshot)
+            runOnUiThread {
+                bestPending.remove(atPly)
+                if (cancelled || isFinishing || isDestroyed) return@runOnUiThread
+                bestComputed[atPly] = found
+                if (!bestMode || ply != atPly || review == null) return@runOnUiThread
+                val current = states.getOrNull(ply + 1) ?: return@runOnUiThread
+                applyBestMove(found, current)
+            }
+        }.start()
+    }
+
+    private fun applyBestMove(move: Int, state: GameState) {
+        val from = Mv.from(move)
+        val to = Mv.to(move)
+        if (move == 0 || from !in 0..63 || to !in 0..63 || from == to || !state.isLegal(move)) {
+            board.setBestMove(-1, -1)
+        } else {
+            board.setBestMove(from, to)
+        }
     }
 
     private fun applyMarkMode() {
@@ -506,6 +594,7 @@ class ReviewActivity : Activity() {
         val last = moves.getOrNull(target) ?: 0
         if (last != 0) board.setLastMove(Mv.from(last), Mv.to(last))
         pushMarks()
+        updateBest()
         board.refresh()
 
         evalBar.percent = Analysis.winPercent(m.evalAfter)
