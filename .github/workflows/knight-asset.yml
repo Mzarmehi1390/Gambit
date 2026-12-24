@@ -43,8 +43,6 @@ jobs:
 
           source = trimesh.Trimesh(vertices=source.vertices, faces=source.faces, process=True)
           source.merge_vertices()
-          source.remove_degenerate_faces()
-          source.remove_duplicate_faces()
           info.append(f"welded vertices={len(source.vertices)} faces={len(source.faces)}")
 
           def render_mesh(verts_in, faces_in, name):
