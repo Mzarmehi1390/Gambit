@@ -165,6 +165,14 @@ class BoardView @JvmOverloads constructor(
     private var hintPathKey = Long.MIN_VALUE
     private val finishPath = Path()
 
+    private var markCells = IntArray(64)
+    private var markArrows = IntArray(0)
+    private var markMode = false
+    private var markTapped: ((Int) -> Unit)? = null
+    private var markDragged: ((Int, Int) -> Unit)? = null
+    private var markDown = -1
+    private val markPath = Path()
+
     override fun setLastMove(from: Int, to: Int) {
         lastFrom = from
         lastTo = to
@@ -192,6 +200,20 @@ class BoardView @JvmOverloads constructor(
     override fun clearHint() {
         hintFrom = -1
         hintTo = -1
+        invalidate()
+    }
+
+    override fun setMarks(cells: IntArray, arrows: IntArray) {
+        markCells = cells.copyOf(64)
+        markArrows = arrows.copyOf()
+        invalidate()
+    }
+
+    override fun setMarkMode(on: Boolean, onSquare: (Int) -> Unit, onArrow: (Int, Int) -> Unit) {
+        markMode = on
+        markTapped = if (on) onSquare else null
+        markDragged = if (on) onArrow else null
+        markDown = -1
         invalidate()
     }
 
@@ -310,9 +332,11 @@ class BoardView @JvmOverloads constructor(
         canvas.save()
         canvas.clipPath(boardPath)
         drawHighlights(canvas, pulse, lastEnv, checkEnv)
+        drawMarkCells(canvas)
         if (showCoordinates) drawCoordinates(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
+        drawMarkArrows(canvas)
         drawMoveMarkers(canvas, st, pulse)
         canvas.restore()
 
@@ -1048,6 +1072,58 @@ class BoardView @JvmOverloads constructor(
         }
     }
 
+    /** The player's own notes: plan (green) or threat (red) squares, under the pieces. */
+    private fun drawMarkCells(canvas: Canvas) {
+        paint.shader = null
+        paint.alpha = 255
+        for (sq in 0..63) {
+            val mark = markCells[sq]
+            if (mark == 0) continue
+            paint.color = if (mark == 1) PLAN_FILL else THREAT_FILL
+            val l = squareLeft(sq)
+            val t = squareTop(sq)
+            canvas.drawRect(l, t, l + cell, t + cell, paint)
+        }
+    }
+
+    /** The mark arrows, drawn over the pieces so they stay readable. */
+    private fun drawMarkArrows(canvas: Canvas) {
+        if (markArrows.isEmpty()) return
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = cell * 0.10f
+        val head = cell * 0.30f
+        paint.shader = null
+        paint.alpha = 255
+        for (i in markArrows.indices step 2) {
+            val from = markArrows[i]
+            val to = markArrows[i + 1]
+            if (from !in 0..63 || to !in 0..63 || from == to) continue
+            val color = if (markCells[from] == 2) THREAT_LINE else PLAN_LINE
+            stroke.color = color
+            val fx = centerX(from)
+            val fy = centerY(from)
+            val tx = centerX(to)
+            val ty = centerY(to)
+            val dx = tx - fx
+            val dy = ty - fy
+            val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+            if (len < 1f) continue
+            val ux = dx / len
+            val uy = dy / len
+            canvas.drawLine(fx, fy, tx - ux * head * 0.85f, ty - uy * head * 0.85f, stroke)
+            val angle = Math.atan2(dy.toDouble(), dx.toDouble())
+            markPath.reset()
+            markPath.moveTo(tx, ty)
+            markPath.lineTo(tx - head * Math.cos(angle - 0.5).toFloat(), ty - head * Math.sin(angle - 0.5).toFloat())
+            markPath.lineTo(tx - head * Math.cos(angle + 0.5).toFloat(), ty - head * Math.sin(angle + 0.5).toFloat())
+            markPath.close()
+            paint.color = color
+            canvas.drawPath(markPath, paint)
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
+    }
+
     private fun drawPromotion(canvas: Canvas, st: GameState) {
         paint.shader = null
         paint.color = Color.argb(165, 5, 9, 14)
@@ -1103,6 +1179,7 @@ class BoardView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val st = state ?: return false
+        if (markMode) return handleMarkTouch(event)
         if (!interactive) return false
         if (promoOptions.isNotEmpty()) return handlePromotion(event)
 
@@ -1192,6 +1269,26 @@ class BoardView @JvmOverloads constructor(
         if (l < r && t < b) invalidate(l, t, r, b) else invalidate()
     }
 
+    /** While marking, a tap on a square calls back for the square, a drag for the arrow. */
+    private fun handleMarkTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> markDown = squareAt(event.x, event.y)
+            MotionEvent.ACTION_UP -> {
+                val from = markDown
+                markDown = -1
+                if (from < 0) return true
+                val to = squareAt(event.x, event.y)
+                if (to == from) {
+                    markTapped?.invoke(from)
+                } else if (to >= 0) {
+                    markDragged?.invoke(from, to)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> markDown = -1
+        }
+        return true
+    }
+
     private fun attemptMove(m: Int, st: GameState) {
         val moves = targetMoves
         if (Mv.promo(m) != 0) {
@@ -1236,5 +1333,10 @@ class BoardView @JvmOverloads constructor(
     private companion object {
         /** About twenty-five frames a second for the slow glows: plenty for a breath. */
         const val HIGHLIGHT_FRAME_MS = 40L
+
+        val PLAN_FILL = Color.argb(90, 90, 210, 168)
+        val THREAT_FILL = Color.argb(90, 238, 107, 77)
+        val PLAN_LINE = Color.argb(225, 90, 210, 168)
+        val THREAT_LINE = Color.argb(225, 238, 107, 77)
     }
 }

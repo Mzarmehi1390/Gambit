@@ -114,6 +114,45 @@ object BoardGeometry {
         return builder.build()
     }
 
+    /** A flat unit square on the board plane, centred on the origin and facing up. */
+    fun square(color: Int): MeshData {
+        val builder = MeshBuilder()
+        val c = rgba(color)
+        builder.quad(
+            floatArrayOf(-0.5f, 0f, -0.5f),
+            floatArrayOf(-0.5f, 0f, 0.5f),
+            floatArrayOf(0.5f, 0f, 0.5f),
+            floatArrayOf(0.5f, 0f, -0.5f),
+            c
+        )
+        return builder.build()
+    }
+
+    /** A flat arrow shaft: one unit wide and one unit long, from the origin towards +Z. */
+    fun shaft(color: Int): MeshData {
+        val builder = MeshBuilder()
+        val c = rgba(color)
+        builder.quad(
+            floatArrayOf(-0.5f, 0f, 0f),
+            floatArrayOf(-0.5f, 0f, 1f),
+            floatArrayOf(0.5f, 0f, 1f),
+            floatArrayOf(0.5f, 0f, 0f),
+            c
+        )
+        return builder.build()
+    }
+
+    /** The flat head of a mark arrow: base at the origin, tip half a square along +Z. */
+    fun arrowHead(color: Int): MeshData {
+        val builder = MeshBuilder()
+        val c = rgba(color)
+        val a = builder.vertex(-0.26f, 0f, 0f, 0f, 1f, 0f, c)
+        val b = builder.vertex(0.26f, 0f, 0f, 0f, 1f, 0f, c)
+        val tip = builder.vertex(0f, 0f, 0.5f, 0f, 1f, 0f, c)
+        builder.triangle(a, b, tip)
+        return builder.build()
+    }
+
     private fun band(
         builder: MeshBuilder,
         innerHalf: Float,

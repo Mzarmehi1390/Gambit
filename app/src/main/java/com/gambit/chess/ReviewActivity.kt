@@ -22,6 +22,7 @@ import com.gambit.chess.game.Verdict
 import com.gambit.chess.gl.GlBoardView
 import com.gambit.chess.gl.GlSupport
 import com.gambit.chess.gl.QualityRules
+import com.gambit.chess.ui.BoardMarks
 import com.gambit.chess.ui.BoardSurface
 import com.gambit.chess.ui.BoardThemes
 import com.gambit.chess.ui.BoardView
@@ -34,6 +35,7 @@ import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.emptyState
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.quietPill
 import com.gambit.chess.ui.rounded
@@ -65,6 +67,7 @@ class ReviewActivity : Activity() {
     private lateinit var detailText: TextView
     private lateinit var accuracyText: TextView
     private lateinit var plyText: TextView
+    private lateinit var markButton: TextView
     private lateinit var chips: LinearLayout
     private lateinit var chipScroll: HorizontalScrollView
     private lateinit var progressBox: LinearLayout
@@ -79,6 +82,8 @@ class ReviewActivity : Activity() {
     private var ply = 0
     private var running = false
     private var cancelled = false
+    private var markMode = false
+    private val marksByPly = HashMap<Int, BoardMarks>()
     private val chipViews = ArrayList<View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,9 +219,19 @@ class ReviewActivity : Activity() {
         val next = IconButton(this, R.drawable.ic_next, Palette.text)
         next.contentDescription = "Next move"
         next.setOnClickListener { showPly(ply + 1) }
+        markButton = pill("Mark", false).apply {
+            contentDescription = "Mark squares and arrows"
+            setOnClickListener { toggleMark() }
+        }
         plyText = label("", 11f, Palette.textDim, "monospace", 0.06f).apply { gravity = Gravity.CENTER }
         nav.addView(prev, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         nav.addView(plyText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(
+            markButton,
+            LinearLayout.LayoutParams(dpi(86f), dpi(38f)).also {
+                it.rightMargin = dpi(8f)
+            }
+        )
         nav.addView(next, LinearLayout.LayoutParams(dpi(44f), dpi(44f)))
         contentBox.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         navRow = nav
@@ -256,6 +271,8 @@ class ReviewActivity : Activity() {
             board = view
             modeButton.setTint(Palette.accent)
             applyBoardStyle()
+            applyMarkMode()
+            pushMarks()
             board.interactive = false
             if (review != null) showPly(ply) else board.refresh()
             if (board2d.visibility == View.VISIBLE) {
@@ -283,6 +300,8 @@ class ReviewActivity : Activity() {
                 board2d.visibility = View.VISIBLE
             }
             applyBoardStyle()
+            applyMarkMode()
+            pushMarks()
             board.interactive = false
             if (review != null) showPly(ply) else board.refresh()
             if (crossFade) {
@@ -303,6 +322,53 @@ class ReviewActivity : Activity() {
         board2d.showCoordinates = store.coordinates
         PieceArt.material = Material.byIndex(store.pieceMaterial)
         board3d?.pieceMaterial = Material.byIndex(store.pieceMaterial)
+    }
+
+    // ---------------------------------------------------------------- marks
+
+    /** Turns the board from stepping through the game to drawing notes on this position. */
+    private fun toggleMark() {
+        markMode = !markMode
+        styleMarkButton()
+        applyMarkMode()
+        Motion.pulse(markButton)
+    }
+
+    private fun styleMarkButton() {
+        markButton.setTextColor(if (markMode) Palette.bg else Palette.text)
+        markButton.background = rounded(
+            if (markMode) Palette.accent else Palette.cardHi,
+            14f,
+            if (markMode) 0 else Palette.line,
+            1f
+        )
+        markButton.contentDescription = if (markMode) "Stop marking" else "Mark squares and arrows"
+    }
+
+    private fun applyMarkMode() {
+        board.setMarkMode(markMode, { sq -> onMarkSquare(sq) }, { a, b -> onMarkArrow(a, b) })
+    }
+
+    private fun onMarkSquare(sq: Int) {
+        marksAt(ply).toggleSquare(sq)
+        pushMarks()
+    }
+
+    private fun onMarkArrow(from: Int, to: Int) {
+        marksAt(ply).toggleArrow(from, to)
+        pushMarks()
+    }
+
+    private fun marksAt(position: Int): BoardMarks = marksByPly.getOrPut(position) { BoardMarks() }
+
+    /** Hands the notes of the current position to whichever board is showing. */
+    private fun pushMarks() {
+        val marks = marksByPly[ply]
+        if (marks == null) {
+            board.setMarks(NO_CELLS, NO_ARROWS)
+        } else {
+            board.setMarks(marks.cellsCopy(), marks.arrowsCopy())
+        }
     }
 
     override fun onPause() {
@@ -428,6 +494,7 @@ class ReviewActivity : Activity() {
         board.state = state
         val last = moves.getOrNull(target) ?: 0
         if (last != 0) board.setLastMove(Mv.from(last), Mv.to(last))
+        pushMarks()
         board.refresh()
 
         evalBar.percent = Analysis.winPercent(m.evalAfter)
@@ -488,6 +555,9 @@ class ReviewActivity : Activity() {
 
     companion object {
         const val EXTRA_MOVES = "moves"
+
+        private val NO_CELLS = IntArray(64)
+        private val NO_ARROWS = IntArray(0)
 
         fun intent(context: android.content.Context, moves: IntArray): Intent =
             Intent(context, ReviewActivity::class.java).putExtra(EXTRA_MOVES, moves)
