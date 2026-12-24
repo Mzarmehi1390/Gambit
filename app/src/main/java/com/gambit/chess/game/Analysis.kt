@@ -98,10 +98,12 @@ object Analysis {
     fun review(
         moves: List<Int>,
         progress: (Int) -> Unit = {},
-        cancelled: () -> Boolean = { false }
+        cancelled: () -> Boolean = { false },
+        startFen: String = ""
     ): GameReview? {
         val engine = Engine(Difficulty.MEDIUM, cancelCheck = { cancelled() })
         val state = GameState()
+        if (startFen.isNotEmpty()) state.setFen(startFen)
         val out = ArrayList<ReviewedMove>(moves.size)
 
         for (i in moves.indices) {
@@ -207,9 +209,10 @@ object Analysis {
         return false
     }
 
-    /** Replays a list of moves from the start position, returning the reached position. */
-    fun replay(moves: List<Int>): GameState {
+    /** Replays a list of moves from the start position (or [startFen]), returning the position. */
+    fun replay(moves: List<Int>, startFen: String = ""): GameState {
         val state = GameState()
+        if (startFen.isNotEmpty()) state.setFen(startFen)
         for (m in moves) {
             if (!state.isLegal(m)) break
             state.makeMove(m)

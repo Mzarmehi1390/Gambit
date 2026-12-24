@@ -8,7 +8,8 @@ class PgnGame(
     val white: String,
     val black: String,
     val result: String,
-    val moves: List<String>
+    val moves: List<String>,
+    val startFen: String = ""
 )
 
 /** What reading a PGN text gave back. */
@@ -36,6 +37,7 @@ object Pgn {
         var white = ""
         var black = ""
         var result = ""
+        var startFen = ""
         val body = StringBuilder()
 
         for (line in text.lines()) {
@@ -47,6 +49,7 @@ object Pgn {
                     "white" -> if (white.isEmpty()) white = value
                     "black" -> if (black.isEmpty()) black = value
                     "result" -> if (result.isEmpty()) result = value
+                    "fen" -> if (startFen.isEmpty()) startFen = value
                 }
                 continue
             }
@@ -76,15 +79,17 @@ object Pgn {
         }
 
         if (tokens.isEmpty()) return PgnRead.Failed("No moves were found in the text.")
-        return PgnRead.Ok(PgnGame(white, black, result, tokens))
+        return PgnRead.Ok(PgnGame(white, black, result, tokens, startFen))
     }
 
     /**
-     * Plays [tokens] from the start position through the rules engine. A token that is not
-     * a legal move stops the replay and is named, so the import can report it.
+     * Plays [tokens] from the start position (or from [startFen] when the PGN names a custom
+     * position) through the rules engine. A token that is not a legal move stops the replay
+     * and is named, so the import can report it.
      */
-    fun replay(tokens: List<String>): PgnReplay {
+    fun replay(tokens: List<String>, startFen: String = ""): PgnReplay {
         val state = GameState()
+        if (startFen.isNotBlank()) state.setFen(startFen)
         val moves = ArrayList<Int>(tokens.size)
         for (token in tokens) {
             val move = findMove(state, castling(token))
@@ -184,7 +189,8 @@ object PgnShare {
         val white = parsed?.white?.takeIf { it.isNotEmpty() } ?: "White"
         val black = parsed?.black?.takeIf { it.isNotEmpty() } ?: "Black"
         val result = parsed?.result?.takeIf { it.isNotEmpty() } ?: game.result.ifEmpty { "*" }
-        val moves = parsed?.moves?.takeIf { it.isNotEmpty() } ?: sanMoves(game.moves)
+        val fen = game.startFen.ifEmpty { parsed?.startFen.orEmpty() }
+        val moves = parsed?.moves?.takeIf { it.isNotEmpty() } ?: sanMoves(game.moves, fen)
         if (moves.isEmpty()) return null
 
         val sb = StringBuilder()
@@ -193,6 +199,10 @@ object PgnShare {
         sb.append("[White \"").append(white).append("\"]\n")
         sb.append("[Black \"").append(black).append("\"]\n")
         sb.append("[Result \"").append(result).append("\"]\n")
+        if (fen.isNotEmpty()) {
+            sb.append("[SetUp \"1\"]\n")
+            sb.append("[FEN \"").append(fen).append("\"]\n")
+        }
         sb.append('\n')
         var i = 0
         var number = 1
@@ -227,8 +237,9 @@ object PgnShare {
         return white && black && result
     }
 
-    private fun sanMoves(moves: IntArray): List<String> {
+    private fun sanMoves(moves: IntArray, startFen: String = ""): List<String> {
         val state = GameState()
+        if (startFen.isNotBlank()) state.setFen(startFen)
         val out = ArrayList<String>(moves.size)
         for (m in moves) {
             if (!state.isLegal(m)) break

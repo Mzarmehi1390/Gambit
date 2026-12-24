@@ -446,6 +446,16 @@ class AnalysisTest {
     }
 
     @Test
+    fun aReviewCanStartFromACustomPosition() {
+        val fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+        val state = GameState()
+        assertTrue(state.setFen(fen))
+        val move = Pgn.findMove(state, "e4")!!
+        val end = Analysis.replay(listOf(move), fen)
+        assertEquals("4k3/8/8/8/4P3/8/8/4K3", end.toFen().substringBefore(' '))
+    }
+
+    @Test
     fun replayRebuildsThePosition() {
         val state = GameState()
         val moves = play(state, "e4", "e5", "Nf3", "Nc6")
@@ -536,6 +546,28 @@ class ArchiveCodecTest {
         assertEquals("casual", second.timeControl)
         assertEquals(-1L, second.whiteMs)
         assertEquals(-1L, second.blackMs)
+    }
+
+    @Test
+    fun aCustomStartPositionSurvivesTheRoundTrip() {
+        val fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+        val game = ArchivedGame(
+            id = 3L,
+            moves = intArrayOf(),
+            pgn = "",
+            result = "*",
+            title = "In progress",
+            detail = "White to move",
+            mode = "ai",
+            difficulty = "Medium",
+            humanColor = 0,
+            savedAt = 3L,
+            finished = false,
+            startFen = fen
+        )
+        val decoded = ArchiveCodec.decode(ArchiveCodec.encode(listOf(game)))
+        assertEquals(1, decoded.size)
+        assertEquals(fen, decoded[0].startFen)
     }
 
     @Test
@@ -1167,6 +1199,20 @@ class PgnTest {
         val state = Analysis.replay(replay.moves)
         assertTrue(state.inCheck(state.side))
         assertFalse(state.hasLegalMove())
+    }
+
+    @Test
+    fun aFenTagStartsTheReplayFromThatPosition() {
+        val fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+        val text = "[Event \"Casual game\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n" +
+            "[SetUp \"1\"]\n[FEN \"$fen\"]\n\n1. e4 *"
+        val g = game(text)
+        assertEquals(fen, g.startFen)
+        val replay = Pgn.replay(g.moves, g.startFen)
+        assertTrue(replay.failed == null)
+        assertEquals(1, replay.moves.size)
+        val end = Analysis.replay(replay.moves, g.startFen)
+        assertEquals("4k3/8/8/8/4P3/8/8/4K3", end.toFen().substringBefore(' '))
     }
 
     @Test

@@ -105,6 +105,7 @@ class GameActivity : Activity() {
     private var resultTitle = ""
     private var resultDetail = ""
     private var gameId = 0L
+    private var startFen = ""
 
     private var clock: GameClock? = null
     private var countdownBucket = -1
@@ -193,6 +194,8 @@ class GameActivity : Activity() {
         root.post { fitBoard() }
         Motion.enter(this, 0L, 45L, 12f, headerView, topPlateView, bottomPlateView, moveScroll, dockView)
         applyBoard()
+
+        startFen = normalizeFen(intent.getStringExtra(EXTRA_START_FEN))
 
         val resumeId = intent.getLongExtra(EXTRA_RESUME_ID, 0L)
         if (resumeId != 0L) {
@@ -809,7 +812,7 @@ class GameActivity : Activity() {
                 flipped = !flipped
             }
         }
-        game.setupStart()
+        setStartPosition()
         sanHistory.clear()
         moveHistory.clear()
         moveThinkMs.clear()
@@ -839,6 +842,19 @@ class GameActivity : Activity() {
         refreshUi()
         beginThinkTurn()
         maybeStartEngine()
+    }
+
+    private fun normalizeFen(raw: String?): String {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return ""
+        val probe = GameState()
+        if (!probe.setFen(text)) return ""
+        val normalized = probe.toFen()
+        return if (normalized == STANDARD_FEN) "" else normalized
+    }
+
+    private fun setStartPosition() {
+        if (startFen.isEmpty() || !game.setFen(startFen)) game.setupStart()
     }
 
     private fun onBoardMove(move: Int) {
@@ -1375,6 +1391,10 @@ class GameActivity : Activity() {
         sb.append("[Black \"").append(black).append("\"]\n")
         sb.append("[Result \"").append(resultTag).append("\"]\n")
         if (control.timed) sb.append("[TimeControl \"").append(control.baseSeconds).append('+').append(control.incrementSeconds).append("\"]\n")
+        if (startFen.isNotEmpty()) {
+            sb.append("[SetUp \"1\"]\n")
+            sb.append("[FEN \"").append(startFen).append("\"]\n")
+        }
         sb.append("\n")
 
         var i = 0
@@ -1423,7 +1443,8 @@ class GameActivity : Activity() {
             finished = finished,
             timeControl = control.key,
             whiteMs = savedWhite,
-            blackMs = savedBlack
+            blackMs = savedBlack,
+            startFen = startFen
         )
         store.save(archived)
     }
@@ -1438,9 +1459,10 @@ class GameActivity : Activity() {
         humanColor = archived.humanColor
         control = TimeControl.byKey(archived.timeControl)
         gameId = archived.id
+        startFen = normalizeFen(archived.startFen)
 
         generation++
-        game.setupStart()
+        setStartPosition()
         sanHistory.clear()
         moveHistory.clear()
         moveThinkMs.clear()
@@ -1484,10 +1506,7 @@ class GameActivity : Activity() {
 
     private fun openReview() {
         if (moveHistory.isEmpty()) return
-        val intent = Intent(this, ReviewActivity::class.java).apply {
-            putExtra(ReviewActivity.EXTRA_MOVES, moveHistory.toIntArray())
-        }
-        startActivity(intent)
+        startActivity(ReviewActivity.intent(this, moveHistory.toIntArray(), startFen))
     }
 
     companion object {
@@ -1496,8 +1515,10 @@ class GameActivity : Activity() {
         const val EXTRA_COLOR = "color"
         const val EXTRA_TIME = "time"
         const val EXTRA_RESUME_ID = "resume_id"
+        const val EXTRA_START_FEN = "start_fen"
 
         private const val TICK_MS = 100L
         private val START_COUNTS = intArrayOf(0, 8, 2, 2, 2, 1, 1)
+        private val STANDARD_FEN = GameState().toFen()
     }
 }

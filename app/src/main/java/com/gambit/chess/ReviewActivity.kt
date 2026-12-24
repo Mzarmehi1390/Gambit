@@ -77,6 +77,7 @@ class ReviewActivity : Activity() {
     private lateinit var navRow: View
 
     private var moves: IntArray = intArrayOf()
+    private var startFen: String = ""
     private var review: GameReview? = null
     private var states: List<GameState> = emptyList()
     private var ply = 0
@@ -91,6 +92,7 @@ class ReviewActivity : Activity() {
         prepareWindow()
         store = GameStore(this)
         moves = intent.getIntArrayExtra(EXTRA_MOVES) ?: intArrayOf()
+        startFen = cleanFen(intent.getStringExtra(EXTRA_START_FEN))
 
         glAvailable = GlSupport.available(this)
         use3d = glAvailable && store.board3d
@@ -419,7 +421,8 @@ class ReviewActivity : Activity() {
                         if (running) progressText.text = "Analysing move $done of ${moves.size}"
                     }
                 },
-                cancelled = { cancelled }
+                cancelled = { cancelled },
+                startFen = startFen
             )
             runOnUiThread {
                 if (cancelled || isFinishing) return@runOnUiThread
@@ -455,6 +458,7 @@ class ReviewActivity : Activity() {
     private fun buildStates(): List<GameState> {
         val list = ArrayList<GameState>(moves.size + 1)
         val state = GameState()
+        if (startFen.isNotEmpty()) state.setFen(startFen)
         list.add(state.clone())
         for (m in moves) {
             if (!state.isLegal(m)) break
@@ -462,6 +466,13 @@ class ReviewActivity : Activity() {
             list.add(state.clone())
         }
         return list
+    }
+
+    private fun cleanFen(raw: String?): String {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return ""
+        val probe = GameState()
+        return if (probe.setFen(text)) probe.toFen() else ""
     }
 
     private fun moveChip(m: ReviewedMove): View {
@@ -555,11 +566,14 @@ class ReviewActivity : Activity() {
 
     companion object {
         const val EXTRA_MOVES = "moves"
+        const val EXTRA_START_FEN = "start_fen"
 
         private val NO_CELLS = IntArray(64)
         private val NO_ARROWS = IntArray(0)
 
-        fun intent(context: android.content.Context, moves: IntArray): Intent =
-            Intent(context, ReviewActivity::class.java).putExtra(EXTRA_MOVES, moves)
+        fun intent(context: android.content.Context, moves: IntArray, startFen: String = ""): Intent =
+            Intent(context, ReviewActivity::class.java)
+                .putExtra(EXTRA_MOVES, moves)
+                .putExtra(EXTRA_START_FEN, startFen)
     }
 }

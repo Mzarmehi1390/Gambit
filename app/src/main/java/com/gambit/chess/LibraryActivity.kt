@@ -18,6 +18,7 @@ import com.gambit.chess.data.GameStore
 import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PgnShare
+import com.gambit.chess.game.GameState
 import com.gambit.chess.game.TimeControl
 import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.ui.IconButton
@@ -121,7 +122,18 @@ class LibraryActivity : Activity() {
             is PgnRead.Failed -> message("Import PGN", read.why)
             is PgnRead.Ok -> {
                 val game = read.game
-                val replay = Pgn.replay(game.moves)
+                val startFen = game.startFen.trim()
+                if (startFen.isNotEmpty()) {
+                    val probe = GameState()
+                    if (!probe.setFen(startFen)) {
+                        message(
+                            "Import stopped",
+                            "The FEN tag in the PGN is not a valid position, so the import stops before the moves."
+                        )
+                        return
+                    }
+                }
+                val replay = Pgn.replay(game.moves, startFen)
                 val failed = replay.failed
                 if (failed != null) {
                     message(
@@ -142,7 +154,7 @@ class LibraryActivity : Activity() {
                 }
                 val summary = listOf(who, game.result).filter { it.isNotEmpty() }.joinToString(" · ")
                 if (summary.isNotEmpty()) toast("Imported: $summary")
-                startActivity(ReviewActivity.intent(this, replay.moves.toIntArray()))
+                startActivity(ReviewActivity.intent(this, replay.moves.toIntArray(), startFen))
             }
         }
     }
@@ -242,7 +254,7 @@ class LibraryActivity : Activity() {
             isClickable = true
             isFocusable = true
             contentDescription = "Open ${g.title} in review"
-            setOnClickListener { startActivity(ReviewActivity.intent(this@LibraryActivity, g.moves)) }
+            setOnClickListener { startActivity(ReviewActivity.intent(this@LibraryActivity, g.moves, g.startFen)) }
         }
         Motion.press(row)
         row.addView(mark, LinearLayout.LayoutParams(dpi(46f), dpi(46f)))
@@ -320,7 +332,7 @@ class LibraryActivity : Activity() {
         menu.setOnMenuItemClickListener { item ->
             when (item.title.toString()) {
                 "Review" -> {
-                    startActivity(ReviewActivity.intent(this, g.moves))
+                    startActivity(ReviewActivity.intent(this, g.moves, g.startFen))
                     true
                 }
                 "Resume" -> {

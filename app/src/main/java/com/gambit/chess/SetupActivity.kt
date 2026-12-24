@@ -23,6 +23,7 @@ import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.quietPill
 import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.scrollColumn
@@ -199,6 +200,19 @@ class SetupActivity : Activity() {
         boardRow.addView(themeLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         boardRow.addView(label("CHANGE", 9f, Palette.accent, "sans-serif-medium", 0.18f))
         content.addView(boardRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(52f)))
+
+        val positionEntry = quietPill("SET UP A POSITION", Palette.accent).apply {
+            contentDescription = "Set up a position from a FEN"
+            setOnClickListener {
+                startActivity(Intent(this@SetupActivity, PositionSetupActivity::class.java))
+            }
+        }
+        content.addView(
+            positionEntry,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(46f)).also {
+                it.topMargin = dpi(4f)
+            }
+        )
 
         val start = pill("START GAME", true).apply {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
