@@ -32,21 +32,29 @@ jobs:
           from PIL import Image, ImageDraw
 
           out = Path("app/src/main/resources/knight.bin")
+          info = []
 
           url = "https://raw.githubusercontent.com/clarkerubber/Staunton-Pieces/master/Source/Staunton/Knight/Knight.STL"
           req = urllib.request.Request(url, headers={"User-Agent": "gambit-build"})
           raw = urllib.request.urlopen(req, timeout=120).read()
-          source = trimesh.load(io.BytesIO(raw), file_type="stl", process=True)
-          print("source vertices:", len(source.vertices), "faces:", len(source.faces))
-          print("source bounds:", source.bounds.tolist(), "extents:", source.extents.tolist())
+          source = trimesh.load(io.BytesIO(raw), file_type="stl", process=False)
+          info.append(f"loaded vertices={len(source.vertices)} faces={len(source.faces)}")
+          info.append(f"bounds={source.bounds.tolist()} extents={source.extents.tolist()}")
 
-          def render_mesh(verts_in, faces_in, axis_u, axis_v, axis_d, name):
+          source = trimesh.Trimesh(vertices=source.vertices, faces=source.faces, process=True)
+          source.merge_vertices()
+          source.remove_degenerate_faces()
+          source.remove_duplicate_faces()
+          info.append(f"welded vertices={len(source.vertices)} faces={len(source.faces)}")
+
+          def render_mesh(verts_in, faces_in, name):
+              # Side/profile view: depth is Z (muzzle at -Z), height is Y.
               size = 460
               img = Image.new("RGB", (size, size), (16, 12, 10))
               draw = ImageDraw.Draw(img)
-              u = verts_in[:, axis_u].copy()
-              v = verts_in[:, axis_v].copy()
-              d = verts_in[:, axis_d].copy()
+              u = verts_in[:, 2]
+              v = verts_in[:, 1]
+              d = verts_in[:, 0]
               lo_u, hi_u = u.min(), u.max()
               lo_v, hi_v = v.min(), v.max()
               span = max(hi_u - lo_u, hi_v - lo_v, 1e-9)
@@ -75,27 +83,20 @@ jobs:
                   draw.polygon(pts2, fill=(c, int(c * 0.88), int(c * 0.68)))
               img.save(name)
 
-          render_mesh(source.vertices, source.faces, 2, 1, 0, "source-side.png")
-          render_mesh(source.vertices, source.faces, 0, 1, 2, "source-front.png")
+          render_mesh(source.vertices, source.faces, "source-side.png")
 
           points = source.vertices.astype(np.float32)
           faces = source.faces.astype(np.int32)
-          if len(faces) > 5000:
-              reduction = 1.0 - 5000.0 / len(faces)
+          if len(faces) > 6000:
+              reduction = 1.0 - 6000.0 / len(faces)
               points, faces = fast_simplification.simplify(points, faces, reduction)
               points = np.asarray(points, dtype=np.float64)
               faces = np.asarray(faces, dtype=np.int32)
-          print("simplified vertices:", len(points), "faces:", len(faces))
+          info.append(f"simplified vertices={len(points)} faces={len(faces)}")
 
-          extents = points.max(axis=0) - points.min(axis=0)
-          vert_axis = int(np.argmax(extents))
-          horiz = [a for a in range(3) if a != vert_axis]
-          depth_axis = horiz[0] if extents[horiz[0]] >= extents[horiz[1]] else horiz[1]
-          width_axis = horiz[1] if depth_axis == horiz[0] else horiz[0]
-
-          x = points[:, width_axis].copy()
-          y = points[:, vert_axis].copy()
-          z = points[:, depth_axis].copy()
+          x = points[:, 0].copy()
+          y = points[:, 1].copy()
+          z = points[:, 2].copy()
 
           # Centre the base footprint on the origin and stand it on y = 0.
           span_y = y.max() - y.min()
@@ -110,19 +111,13 @@ jobs:
           y *= scale
           z *= scale
 
-          # The head leans forward; point that side at -Z (the board's forward).
-          upper = y > height * 0.58
-          flipped = bool(upper.any() and z[upper].mean() > 0.0)
-          if flipped:
-              z = -z
-              faces = faces[:, ::-1]
-
           max_h = float(max(np.abs(x).max(), np.abs(z).max()))
           if max_h > 0.46:
               k = 0.46 / max_h
               x *= k
               y *= k
               z *= k
+          info.append(f"final max horizontal radius={max_h:.3f}")
 
           verts = np.column_stack([x, y, z])
           mesh = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
@@ -136,8 +131,8 @@ jobs:
           normals = np.asarray(mesh.vertex_normals, dtype=np.float64)
           lengths = np.linalg.norm(normals, axis=1, keepdims=True)
           normals = normals / np.maximum(lengths, 1e-9)
-          print("final vertices:", len(verts), "faces:", len(faces))
-          print("final bounds:", verts.min(axis=0).tolist(), verts.max(axis=0).tolist())
+          info.append(f"final vertices={len(verts)} faces={len(faces)}")
+          info.append(f"final bounds={verts.min(axis=0).tolist()} .. {verts.max(axis=0).tolist()}")
           assert len(verts) < 65536
           assert np.isfinite(verts).all() and np.isfinite(normals).all()
 
@@ -149,14 +144,11 @@ jobs:
                   f.write(struct.pack(">6f", *v, *n))
               for face in faces.reshape(-1):
                   f.write(struct.pack(">H", int(face)))
-          print("wrote", out, out.stat().st_size, "bytes")
+          info.append(f"wrote bytes={out.stat().st_size}")
 
-          def render(axis_u, axis_v, axis_d, name):
-              render_mesh(verts, faces, axis_u, axis_v, axis_d, name)
-
-          render(2, 1, 0, "knight-side.png")
-          render(0, 1, 2, "knight-front.png")
-          print("previews written")
+          render_mesh(verts, faces, "knight-side.png")
+          Path("knight-info.txt").write_text("\n".join(info) + "\n")
+          print("\n".join(info))
           PY
 
       - name: Commit the mesh
@@ -168,10 +160,11 @@ jobs:
           fi
           git config user.name "Gambit CI"
           git config user.email "gambit-ci@users.noreply.github.com"
-          git add app/src/main/resources/knight.bin knight-side.png knight-front.png source-side.png source-front.png
+          git add app/src/main/resources/knight.bin knight-side.png knight-info.txt
+          git rm -f --ignore-unmatch knight-front.png source-front.png >/dev/null 2>&1 || true
           if git diff --cached --quiet; then
             echo "nothing to commit"
           else
-            git commit -m "Add the open-source Staunton knight mesh"
+            git commit -m "Use the welded open-source Staunton knight mesh"
             git push origin HEAD:main
           fi
