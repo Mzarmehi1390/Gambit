@@ -1428,6 +1428,29 @@ class HapticsTest {
         try {
             assertTrue("nothing buzzes on a move", Haptics.feedbackFor(false) == null)
             assertTrue("nothing buzzes on a capture", Haptics.feedbackFor(true) == null)
+            assertTrue("nothing buzzes on a check", Haptics.checkFeedback() == null)
+            assertTrue("nothing buzzes when the game ends", Haptics.endFeedback() == null)
+        } finally {
+            Haptics.enabled = true
+        }
+    }
+
+    @Test
+    fun checkIsADoubleBuzzAndTheEndIsALongerPattern() {
+        Haptics.enabled = true
+        try {
+            val check = Haptics.checkFeedback()
+            val end = Haptics.endFeedback()
+            assertNotNull("check buzzes", check)
+            assertNotNull("game end buzzes", end)
+            assertTrue("check and game end are different cues", check != end)
+            assertEquals("a check is a double-buzz", 2, Haptics.CHECK_BUZZES)
+            assertTrue("the end pattern has more buzzes", Haptics.END_BUZZES > Haptics.CHECK_BUZZES)
+            assertTrue("the check buzzes have a pause", Haptics.CHECK_GAP_MS > 0L)
+            assertTrue("the end pattern has a pause", Haptics.END_GAP_MS > 0L)
+            val checkSpan = Haptics.CHECK_GAP_MS * (Haptics.CHECK_BUZZES - 1)
+            val endSpan = Haptics.END_GAP_MS * (Haptics.END_BUZZES - 1)
+            assertTrue("the end pattern lasts longer than a check", endSpan > checkSpan)
         } finally {
             Haptics.enabled = true
         }

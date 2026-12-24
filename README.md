@@ -169,7 +169,7 @@ app/src/main/java/com/gambit/chess/
   ui/BoardView.kt          board rendering, touch, drag, animation, promotion
   ui/Widgets.kt            backdrop, avatar, captured pieces, icon and eval bar buttons
   ui/Components.kt         shared screen furniture: top bar, pills, chips, cards
-  ui/Haptics.kt            the move and capture buzzes, behind the Vibration switch
+  ui/Haptics.kt            the move, capture, check and game-end buzzes, behind the Vibration switch
   ui/BoardSurface.kt       what the game screen needs from a board, 2D or 3D
   gl/MeshBuilder.kt        lattices, sweeps, rings, discs: geometry built on the CPU
   gl/Pieces.kt             the six Staunton piece profiles and their meshes

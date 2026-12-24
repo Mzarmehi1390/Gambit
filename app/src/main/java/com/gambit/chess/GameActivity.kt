@@ -902,7 +902,6 @@ class GameActivity : Activity() {
         board.clearHint()
 
         val capture = game.board[Mv.to(move)] != EMPTY || Mv.flag(move) == Mv.EN_PASSANT
-        Haptics.play(boardHost, capture)
 
         game.makeMove(move)
         moveHistory.add(move)
@@ -917,9 +916,18 @@ class GameActivity : Activity() {
 
         if (!checkEnd()) {
             when {
-                game.inCheck(game.side) -> Sounds.play(SoundEvent.CHECK)
-                capture -> Sounds.play(SoundEvent.CAPTURE)
-                else -> Sounds.play(SoundEvent.MOVE)
+                game.inCheck(game.side) -> {
+                    Sounds.play(SoundEvent.CHECK)
+                    Haptics.playCheck(boardHost)
+                }
+                capture -> {
+                    Sounds.play(SoundEvent.CAPTURE)
+                    Haptics.play(boardHost, true)
+                }
+                else -> {
+                    Sounds.play(SoundEvent.MOVE)
+                    Haptics.play(boardHost, false)
+                }
             }
             beginThinkTurn()
             maybeStartEngine()
@@ -1025,6 +1033,7 @@ class GameActivity : Activity() {
 
         store.recordFinished(resultTag, humanColor, mode == Mode.VS_AI)
         Sounds.play(SoundEvent.END)
+        Haptics.playEnd(boardHost)
         persist(true)
         refreshUi()
     }

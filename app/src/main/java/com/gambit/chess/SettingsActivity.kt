@@ -173,7 +173,7 @@ class SettingsActivity : Activity() {
         )
         content.addView(
             label(
-                "Move, capture, check, end and puzzle tones, made on the device. Vibration buzzes on a move and a capture.",
+                "Move, capture, check, end and puzzle tones, made on the device. Vibration buzzes on a move, a capture, check and the end of a game.",
                 10f,
                 Palette.textDim,
                 "sans-serif",
