@@ -1191,7 +1191,7 @@ class BoardView @JvmOverloads constructor(
 
     private fun drawPromotion(canvas: Canvas, st: GameState) {
         paint.shader = null
-        paint.color = Color.argb(165, 5, 9, 14)
+        paint.color = Color.argb(180, 12, 8, 6)
         canvas.drawRect(ox, oy, ox + span, oy + span, paint)
 
         val pw = cell * 4.3f

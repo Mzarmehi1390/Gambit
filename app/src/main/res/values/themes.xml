@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#080B11</item>
-        <item name="android:statusBarColor">#080B11</item>
-        <item name="android:navigationBarColor">#080B11</item>
+        <item name="android:windowBackground">#0E0A07</item>
+        <item name="android:statusBarColor">#0E0A07</item>
+        <item name="android:navigationBarColor">#0E0A07</item>
+        <item name="android:colorAccent">#F2B24A</item>
+    </style>
+
+    <style name="ChessDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#1A130E</item>
+        <item name="android:colorBackgroundFloating">#1A130E</item>
+        <item name="android:textColorPrimary">#F5EAD8</item>
+        <item name="android:textColorSecondary">#BAA88F</item>
+        <item name="android:colorAccent">#F2B24A</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
     </style>
 </resources>

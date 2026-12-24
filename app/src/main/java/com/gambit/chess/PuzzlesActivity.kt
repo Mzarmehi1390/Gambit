@@ -36,6 +36,7 @@ import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.quietPill
@@ -240,7 +241,7 @@ class PuzzlesActivity : Activity() {
 
     private fun statChip(): TextView = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
         setPadding(dpi(10f), dpi(5f), dpi(10f), dpi(5f))
-        background = rounded(Palette.card, 10f, Color.argb(26, 255, 255, 255), 1f)
+        background = panel(10f, Palette.cardHi, Palette.card, Palette.line, 1f)
     }
 
     /** Flips the board so the puzzle can be read from the other side. */

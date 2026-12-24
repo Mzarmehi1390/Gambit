@@ -33,6 +33,7 @@ import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.quietPill
@@ -100,7 +101,7 @@ class PositionSetupActivity : Activity() {
             setHintTextColor(Palette.textDim)
             hint = "Paste or type a FEN"
             setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(10f))
-            background = rounded(Palette.card, 12f, Color.argb(24, 255, 255, 255), 1f)
+            background = panel(12f, Palette.cardHi, Palette.card, Palette.line, 1f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_DONE
             setOnEditorActionListener { _, actionId, _ ->

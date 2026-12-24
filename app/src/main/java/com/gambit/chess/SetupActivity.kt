@@ -21,6 +21,7 @@ import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.quietPill
@@ -190,7 +191,7 @@ class SetupActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(12f))
-            background = rounded(Palette.card, 18f, Color.argb(22, 255, 255, 255), 1f)
+            background = panel(18f, Palette.cardHi, Palette.card, Palette.lineHi, 1f)
             isClickable = true
             setOnClickListener { startActivity(Intent(this@SetupActivity, SettingsActivity::class.java)) }
         }
@@ -257,7 +258,7 @@ class SetupActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Palette.card, 16f, Color.argb(22, 255, 255, 255), 1f)
+            background = panel(16f, Palette.cardHi, Palette.card, Palette.line, 1f)
             setPadding(dpi(14f), dpi(10f), dpi(14f), dpi(10f))
         }
         row.addView(

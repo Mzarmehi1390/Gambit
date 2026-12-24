@@ -1,7 +1,6 @@
 package com.gambit.chess
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -23,10 +22,12 @@ import com.gambit.chess.game.formatClockMs
 import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
+import com.gambit.chess.ui.chessDialog
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.emptyState
 import com.gambit.chess.ui.hairline
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.quietPill
 import com.gambit.chess.ui.rounded
@@ -86,7 +87,7 @@ class LibraryActivity : Activity() {
         }
         list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), 0, dpi(16f), dpi(28f))
+            setPadding(dpi(16f), dpi(8f), dpi(16f), dpi(28f))
         }
         scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -159,9 +160,7 @@ class LibraryActivity : Activity() {
     }
 
     private fun message(heading: String, text: String) {
-        AlertDialog.Builder(this)
-            .setTitle(heading)
-            .setMessage(text)
+        chessDialog(heading, text)
             .setPositiveButton("Close", null)
             .show()
     }
@@ -196,12 +195,11 @@ class LibraryActivity : Activity() {
         for ((i, g) in games.withIndex()) {
             val mark = resultMark(g)
             val row = gameRow(g, mark)
-            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (i < games.lastIndex) lp.bottomMargin = dpi(10f)
+            list.addView(row, lp)
             entryRows.add(row)
             entryMarks.add(mark)
-            if (i < games.lastIndex) {
-                list.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
-            }
         }
         animateListIfFirstTime()
     }
@@ -249,7 +247,8 @@ class LibraryActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(2f), dpi(14f), dpi(2f), dpi(14f))
+            setPadding(dpi(12f), dpi(12f), dpi(6f), dpi(12f))
+            background = panel(18f, Palette.cardHi, Palette.card, Palette.line, 1f)
             isClickable = true
             isFocusable = true
             contentDescription = "Open ${g.title} in review"
@@ -354,9 +353,7 @@ class LibraryActivity : Activity() {
         SimpleDateFormat("d MMM yyyy · HH:mm", Locale.US).format(Date(time))
 
     private fun confirmDelete(g: ArchivedGame) {
-        AlertDialog.Builder(this)
-            .setTitle("Delete this game?")
-            .setMessage("It is removed from the library on this device. This cannot be undone.")
+        chessDialog("Delete this game?", "It is removed from the library on this device. This cannot be undone.")
             .setNegativeButton("Keep", null)
             .setPositiveButton("Delete") { _, _ ->
                 store.delete(g.id)

@@ -41,11 +41,14 @@ import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
+import com.gambit.chess.ui.brassFill
 import com.gambit.chess.ui.dp
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.iconView
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.prepareWindow
+import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.title
 import kotlin.math.abs
 import kotlin.math.max
@@ -133,7 +136,32 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(24f), 0, dpi(24f), 0)
         }
-        val wordmark = title("GAMBIT", 50f, Palette.text, 0.15f)
+        val crest = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        crest.addView(
+            View(this).apply { background = rounded(Palette.accentDeep, 2f) },
+            LinearLayout.LayoutParams(dpi(22f), dpi(2f))
+        )
+        crest.addView(
+            iconView(R.drawable.ic_gambit_mark, Palette.accent, 22f),
+            LinearLayout.LayoutParams(dpi(22f), dpi(22f)).also {
+                it.leftMargin = dpi(7f)
+                it.rightMargin = dpi(7f)
+            }
+        )
+        crest.addView(
+            View(this).apply { background = rounded(Palette.accentDeep, 2f) },
+            LinearLayout.LayoutParams(dpi(22f), dpi(2f))
+        )
+        titleBox.addView(
+            crest,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.bottomMargin = dpi(4f)
+            }
+        )
+        val wordmark = title("GAMBIT", 50f, Palette.text, 0.14f)
         titleBox.addView(wordmark)
         val tagline = label("CHESS · TRAIN · PLAY", 9f, Palette.accent, "sans-serif-medium", 0.34f).apply {
             setPadding(0, dpi(6f), 0, 0)
@@ -176,12 +204,17 @@ class MainActivity : Activity() {
         ) {
             startActivity(Intent(this@MainActivity, LibraryActivity::class.java))
         }
-        entries.addView(puzzles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(56f)))
-        entries.addView(library, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(56f)))
+        entries.addView(puzzles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(64f)))
+        entries.addView(
+            library,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(64f)).also {
+                it.topMargin = dpi(10f)
+            }
+        )
         content.addView(
             entries,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
-                it.setMargins(dpi(12f), dpi(8f), dpi(12f), 0)
+                it.setMargins(dpi(12f), dpi(10f), dpi(12f), 0)
             }
         )
 
@@ -406,13 +439,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun playBackground(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.parseColor("#FFC96E"), Color.parseColor("#EBA13A"))
-    ).apply {
-        cornerRadius = dp(22f)
-        setStroke(max(1, dpi(1f)), Color.argb(110, 255, 255, 255))
-    }
+    private fun playBackground(): GradientDrawable = brassFill(22f)
 
     /** One quiet line of the start screen: an icon, a name, a small caption and a chevron. */
     private fun quietEntry(
@@ -425,27 +452,33 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(14f), 0, dpi(14f), 0)
+            setPadding(dpi(12f), 0, dpi(14f), 0)
+            background = panel(18f, Palette.cardHi, Palette.card, Palette.line, 1f)
             isClickable = true
             isFocusable = true
             contentDescription = heading
             setOnClickListener { onClick() }
         }
         Motion.press(row)
-        row.addView(iconView(icon, tint, 22f))
+        val badge = FrameLayout(this).apply {
+            background = rounded(Palette.card, 12f, Palette.lineHi, 1f)
+        }
+        val glyph = iconView(icon, tint, 19f)
+        badge.addView(glyph, FrameLayout.LayoutParams(dpi(19f), dpi(19f), Gravity.CENTER))
+        row.addView(badge, LinearLayout.LayoutParams(dpi(38f), dpi(38f)))
 
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(title(heading, 15f, Palette.text, 0.02f))
+        texts.addView(title(heading, 15f, Palette.text, 0.03f))
         caption.maxLines = 1
         caption.ellipsize = TextUtils.TruncateAt.END
         texts.addView(caption, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
             it.topMargin = dpi(3f)
         })
         row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also {
-            it.leftMargin = dpi(14f)
+            it.leftMargin = dpi(13f)
         })
 
-        val chevron = iconView(R.drawable.ic_next, Palette.textDim, 18f)
+        val chevron = iconView(R.drawable.ic_next, Palette.brass, 18f)
         row.addView(chevron, LinearLayout.LayoutParams(dpi(18f), dpi(18f)))
         return row
     }
@@ -526,14 +559,14 @@ private class StageView(context: Context) : View(context) {
 
         paint.shader = RadialGradient(
             w * 0.88f - sway, cut + (h - cut) * 0.14f + lift, w * 0.9f,
-            intArrayOf(Color.argb(40, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            intArrayOf(Color.argb(42, 242, 178, 74), Color.argb(0, 242, 178, 74)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, cut, w, h, paint)
 
         paint.shader = RadialGradient(
             w * 0.02f + sway, h * 0.94f - lift, w * 0.85f,
-            intArrayOf(Color.argb(32, 90, 210, 168), Color.argb(0, 90, 210, 168)),
+            intArrayOf(Color.argb(30, 156, 88, 42), Color.argb(0, 156, 88, 42)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, cut, w, h, paint)
@@ -541,15 +574,15 @@ private class StageView(context: Context) : View(context) {
 
         if (cut <= 0f) return
 
-        // A light veil keeps the board behind the giant piece and lets the piece stand out.
-        paint.color = Color.argb(52, 8, 11, 17)
+        // A warm veil keeps the board behind the giant piece and lets the piece stand out.
+        paint.color = Color.argb(56, 14, 10, 7)
         canvas.drawRect(0f, 0f, w, cut, paint)
 
         // The top of the screen sinks into the dark so the corner button reads.
         val top = context.dp(112f)
         paint.shader = LinearGradient(
             0f, 0f, 0f, top,
-            Color.argb(232, 8, 11, 17), Color.argb(0, 8, 11, 17),
+            Color.argb(232, 14, 10, 7), Color.argb(0, 14, 10, 7),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, min(top, cut), paint)
@@ -558,7 +591,7 @@ private class StageView(context: Context) : View(context) {
         val fade = max(cut * 0.58f, cut - context.dp(150f)).coerceAtMost(cut)
         paint.shader = LinearGradient(
             0f, fade, 0f, cut,
-            Color.argb(0, 8, 11, 17), bg,
+            Color.argb(0, 14, 10, 7), bg,
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, fade, w, cut, paint)
@@ -579,7 +612,7 @@ private class HeroPieceView(context: Context) : View(context) {
         val radius = size * 0.5f
         glow.shader = RadialGradient(
             cx, cy + size * 0.08f, radius,
-            intArrayOf(Color.argb(52, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            intArrayOf(Color.argb(64, 242, 178, 74), Color.argb(0, 242, 178, 74)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy + size * 0.08f, radius, glow)
@@ -603,7 +636,7 @@ private class SplashMarkView(context: Context) : View(context) {
         val radius = min(w, h) * 0.62f
         glow.shader = RadialGradient(
             cx, cy, radius,
-            intArrayOf(Color.argb(80, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            intArrayOf(Color.argb(88, 242, 178, 74), Color.argb(0, 242, 178, 74)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy, radius, glow)

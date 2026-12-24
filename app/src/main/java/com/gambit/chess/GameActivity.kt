@@ -1,7 +1,6 @@
 package com.gambit.chess
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -59,8 +58,10 @@ import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
+import com.gambit.chess.ui.chessDialog
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.rounded
@@ -447,7 +448,7 @@ class GameActivity : Activity() {
         val plate = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Palette.card, 15f, Color.argb(22, 255, 255, 255), 1f)
+            background = panel(15f, Palette.cardHi, Palette.card, Palette.line, 1f)
             setPadding(dpi(12f), 0, dpi(8f), 0)
         }
 
@@ -479,7 +480,7 @@ class GameActivity : Activity() {
             setTextColor(Palette.textDim)
             includeFontPadding = false
             setPadding(dpi(9f), dpi(5f), dpi(9f), dpi(5f))
-            background = rounded(Palette.cardHi, 10f)
+            background = rounded(Palette.card, 10f, Palette.line, 1f)
             minWidth = dpi(58f)
         }
         plate.addView(
@@ -519,7 +520,7 @@ class GameActivity : Activity() {
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Palette.card, 24f, Color.argb(22, 255, 255, 255), 1f)
+            background = panel(24f, Palette.cardHi, Palette.card, Palette.line, 1f)
             setPadding(dpi(8f), dpi(5f), dpi(8f), dpi(5f))
         }
 
@@ -557,7 +558,7 @@ class GameActivity : Activity() {
 
     private fun buildOverlay(): FrameLayout {
         val frame = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(215, 5, 8, 12))
+            setBackgroundColor(Color.argb(222, 12, 8, 6))
             visibility = View.GONE
             isClickable = true
             alpha = 0f
@@ -567,7 +568,7 @@ class GameActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dpi(22f), dpi(26f), dpi(22f), dpi(20f))
-            background = rounded(Palette.card, 28f, Color.argb(50, 242, 178, 74), 1f)
+            background = panel(28f, Palette.cardHi, Palette.card, Palette.brass, 1f)
         }
         overlayCard = card
 
@@ -583,7 +584,7 @@ class GameActivity : Activity() {
         overlaySummary = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = rounded(Color.argb(120, 8, 11, 17), 14f, Color.argb(24, 255, 255, 255), 1f)
+            background = panel(14f, Palette.card, Palette.ebony, Palette.line, 1f)
             setPadding(dpi(12f), dpi(10f), dpi(12f), dpi(9f))
         }
 
@@ -1074,7 +1075,7 @@ class GameActivity : Activity() {
             grid,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
-        val divider = View(this).apply { setBackgroundColor(Color.argb(22, 255, 255, 255)) }
+        val divider = View(this).apply { setBackgroundColor(Palette.hairline) }
         overlaySummary.addView(
             divider,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)).also {
@@ -1138,9 +1139,7 @@ class GameActivity : Activity() {
     /** Resign asks first: the button opens this confirmation instead of ending the game. */
     private fun confirmResign() {
         if (gameOver) return
-        AlertDialog.Builder(this)
-            .setTitle("Resign?")
-            .setMessage("This ends the game as a loss.")
+        chessDialog("Resign?", "This ends the game as a loss.")
             .setPositiveButton("Resign") { _, _ -> resign() }
             .setNegativeButton("Cancel", null)
             .show()

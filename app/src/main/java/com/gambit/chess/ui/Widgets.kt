@@ -83,10 +83,28 @@ class BackdropView @JvmOverloads constructor(context: Context, attrs: AttributeS
     override fun onDraw(canvas: Canvas) {
         if (width == 0 || height == 0) return
         paint.shader = LinearGradient(
-            0f, 0f, width * 0.4f, height.toFloat(),
+            0f, 0f, width * 0.35f, height.toFloat(),
             Palette.bg2, Palette.bg, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+
+        // A faint oversized chessboard gives every screen the same club room floor.
+        val tile = width / 4.4f
+        paint.shader = null
+        paint.color = Color.argb(6, 245, 234, 216)
+        var row = 0
+        var y = -tile * 0.3f
+        while (y < height) {
+            var col = 0
+            var x = -tile * 0.4f
+            while (x < width) {
+                if ((row + col) % 2 == 0) canvas.drawRect(x, y, x + tile, y + tile, paint)
+                x += tile
+                col++
+            }
+            y += tile
+            row++
+        }
 
         // The glows sway in opposite directions: a quiet parallax behind the content.
         val t = drift * 2f - 1f
@@ -94,18 +112,32 @@ class BackdropView @JvmOverloads constructor(context: Context, attrs: AttributeS
         val lift = t * height * 0.02f
 
         glow.shader = RadialGradient(
-            width * 0.82f - sway, height * 0.06f + lift, width * 0.75f,
-            intArrayOf(Color.argb(38, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            width * 0.84f - sway, height * 0.08f + lift, width * 0.86f,
+            intArrayOf(Color.argb(44, 242, 178, 74), Color.argb(0, 242, 178, 74)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glow)
 
         glow.shader = RadialGradient(
-            width * 0.05f + sway, height * 0.92f - lift, width * 0.8f,
-            intArrayOf(Color.argb(30, 90, 210, 168), Color.argb(0, 90, 210, 168)),
+            width * 0.06f + sway, height * 0.93f - lift, width * 0.9f,
+            intArrayOf(Color.argb(32, 156, 88, 42), Color.argb(0, 156, 88, 42)),
             null, Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glow)
+        glow.shader = null
+
+        // A soft vignette sinks the edges into the dark room so the centre reads calm.
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, height * 0.22f,
+            Color.argb(80, 6, 4, 3), Color.argb(0, 6, 4, 3), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width.toFloat(), height * 0.22f, paint)
+        paint.shader = LinearGradient(
+            0f, height * 0.72f, 0f, height.toFloat(),
+            Color.argb(0, 6, 4, 3), Color.argb(88, 6, 4, 3), Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, height * 0.72f, width.toFloat(), height.toFloat(), paint)
+        paint.shader = null
     }
 }
 
@@ -136,7 +168,7 @@ class AvatarView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         paint.style = Paint.Style.FILL
         paint.shader = LinearGradient(
             0f, 0f, width.toFloat(), height.toFloat(),
-            Color.parseColor("#243244"), Color.parseColor("#131B26"), Shader.TileMode.CLAMP
+            Palette.cardHi, Palette.card, Shader.TileMode.CLAMP
         )
         canvas.drawCircle(cx, cy, r, paint)
         paint.shader = null
@@ -266,13 +298,25 @@ class IconButton(
 
         bg.style = Paint.Style.FILL
         if (filledValue) {
-            bg.color = Palette.accent
-            bg.alpha = if (isPressed) 215 else 255
+            bg.shader = LinearGradient(
+                cx, cy - r, cx, cy + r,
+                Palette.accentLight, Palette.accentDeep, Shader.TileMode.CLAMP
+            )
+            bg.alpha = if (isPressed) 222 else 255
             canvas.drawCircle(cx, cy, r, bg)
+            bg.shader = null
+            bg.style = Paint.Style.STROKE
+            bg.strokeWidth = context.dp(1f)
+            bg.color = Color.argb(140, 255, 240, 200)
+            canvas.drawCircle(cx, cy, r - bg.strokeWidth / 2f, bg)
         } else {
-            bg.color = if (isPressed) Palette.cardHi else Palette.card
+            bg.shader = LinearGradient(
+                cx, cy - r, cx, cy + r,
+                Palette.cardHi, Palette.card, Shader.TileMode.CLAMP
+            )
             bg.alpha = 255
             canvas.drawCircle(cx, cy, r, bg)
+            bg.shader = null
             bg.style = Paint.Style.STROKE
             bg.strokeWidth = context.dp(1f)
             bg.color = if (isPressed) Palette.accent else Palette.line
@@ -320,6 +364,7 @@ class EvalBarView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
     private val rect = RectF()
+    private val plate = RectF()
     private val clip = android.graphics.Path()
 
     override fun onDraw(canvas: Canvas) {
@@ -331,18 +376,42 @@ class EvalBarView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         clip.reset()
         clip.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
 
-        paint.color = Palette.cardHi
+        paint.shader = null
+        paint.alpha = 255
+        paint.color = Palette.ebony
         canvas.drawRoundRect(rect, r, r, paint)
 
         val split = w * percent / 100f
         canvas.save()
         canvas.clipPath(clip)
-        paint.color = Palette.text
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            Palette.ivory, Color.parseColor("#DCC8A4"), Shader.TileMode.CLAMP
+        )
         canvas.drawRect(0f, 0f, split, h, paint)
         canvas.restore()
+        paint.shader = null
 
-        textPaint.textSize = h * 0.50f
-        textPaint.color = if (percent > 46) Palette.bg else Palette.text
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = context.dp(1f)
+        paint.color = Palette.lineHi
+        canvas.drawRoundRect(rect, r, r, paint)
+        paint.style = Paint.Style.FILL
+
+        textPaint.textSize = h * 0.44f
+        val captionWidth = textPaint.measureText(caption)
+        val plateW = min(w - context.dp(12f), captionWidth + context.dp(20f))
+        val plateH = h * 0.64f
+        plate.set((w - plateW) / 2f, (h - plateH) / 2f, (w + plateW) / 2f, (h + plateH) / 2f)
+        paint.color = Color.argb(215, 14, 10, 7)
+        canvas.drawRoundRect(plate, plateH / 2f, plateH / 2f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = context.dp(0.8f)
+        paint.color = Color.argb(120, 201, 163, 95)
+        canvas.drawRoundRect(plate, plateH / 2f, plateH / 2f, paint)
+        paint.style = Paint.Style.FILL
+
+        textPaint.color = Palette.text
         val y = h / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText(caption, w / 2f, y, textPaint)
     }

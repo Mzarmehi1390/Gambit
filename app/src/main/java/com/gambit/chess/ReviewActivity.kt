@@ -32,9 +32,11 @@ import com.gambit.chess.ui.Material
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
+import com.gambit.chess.ui.brassFill
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.emptyState
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.pill
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.quietPill
@@ -163,7 +165,8 @@ class ReviewActivity : Activity() {
 
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(18f), dpi(6f), dpi(18f), dpi(4f))
+            setPadding(dpi(14f), dpi(12f), dpi(14f), dpi(12f))
+            background = panel(18f, Palette.cardHi, Palette.card, Palette.line, 1f)
         }
         val verdictRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -188,7 +191,12 @@ class ReviewActivity : Activity() {
             setPadding(0, dpi(8f), 0, 0)
         }
         info.addView(detailText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentBox.addView(info, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentBox.addView(
+            info,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.setMargins(dpi(14f), dpi(4f), dpi(14f), dpi(4f))
+            }
+        )
         infoBox = info
 
         board2d = BoardView(this)
@@ -376,12 +384,11 @@ class ReviewActivity : Activity() {
 
     private fun styleToggleButton(button: TextView, active: Boolean, onDesc: String, offDesc: String) {
         button.setTextColor(if (active) Palette.bg else Palette.text)
-        button.background = rounded(
-            if (active) Palette.accent else Palette.cardHi,
-            14f,
-            if (active) 0 else Palette.line,
-            1f
-        )
+        button.background = if (active) {
+            brassFill(14f)
+        } else {
+            panel(14f, Palette.cardHi, Palette.card, Palette.lineHi, 1f)
+        }
         button.contentDescription = if (active) onDesc else offDesc
     }
 
@@ -634,12 +641,11 @@ class ReviewActivity : Activity() {
         plyText.text = "${target + 1} / ${r.moves.size}"
         for (i in chipViews.indices) {
             val selected = i == target
-            chipViews[i].background = rounded(
-                if (selected) Palette.cardHi else 0,
-                12f,
-                if (selected) Palette.accent else 0,
-                1f
-            )
+            chipViews[i].background = if (selected) {
+                panel(12f, Palette.cardHi, Palette.card, Palette.accent, 1f)
+            } else {
+                rounded(0, 12f)
+            }
         }
         if (changed) {
             Motion.pulse(verdictBadge)
@@ -656,9 +662,9 @@ class ReviewActivity : Activity() {
 
     private fun verdictColor(v: Verdict): Int = when (v) {
         Verdict.BEST -> Palette.mint
-        Verdict.GOOD -> Color.parseColor("#9FB3C8")
+        Verdict.GOOD -> Color.parseColor("#C8B79A")
         Verdict.INACCURACY -> Palette.accent
-        Verdict.MISTAKE -> Color.parseColor("#E8913A")
+        Verdict.MISTAKE -> Color.parseColor("#E39A4F")
         Verdict.BLUNDER -> Palette.coral
     }
 

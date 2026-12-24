@@ -28,9 +28,11 @@ import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.PieceArt
 import com.gambit.chess.ui.PieceStyles
+import com.gambit.chess.ui.brassFill
 import com.gambit.chess.ui.dpi
 import com.gambit.chess.ui.hairline
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.rounded
 import com.gambit.chess.ui.screenRoot
@@ -81,10 +83,12 @@ class SettingsActivity : Activity() {
             }
         )
         previewHost = FrameLayout(this)
+        previewHost.background = panel(20f, Palette.cardHi, Palette.card, Palette.line, 1f)
+        previewHost.setPadding(dpi(6f), dpi(6f), dpi(6f), dpi(6f))
         column.addView(
             previewHost,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(180f)).also {
-                it.setMargins(dpi(16f), dpi(2f), dpi(16f), dpi(4f))
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(188f)).also {
+                it.setMargins(dpi(16f), dpi(6f), dpi(16f), dpi(8f))
             }
         )
         showPreview()
@@ -351,11 +355,11 @@ class SettingsActivity : Activity() {
             gravity = Gravity.CENTER
         }
         swatch.addView(
-            View(this).apply { background = rounded(theme.light, 7f) },
+            View(this).apply { background = rounded(theme.light, 7f, Palette.line, 1f) },
             LinearLayout.LayoutParams(dpi(22f), dpi(22f))
         )
         swatch.addView(
-            View(this).apply { background = rounded(theme.dark, 7f) },
+            View(this).apply { background = rounded(theme.dark, 7f, Palette.line, 1f) },
             LinearLayout.LayoutParams(dpi(22f), dpi(22f)).also { it.leftMargin = dpi(3f) }
         )
         row.addView(swatch, LinearLayout.LayoutParams(dpi(50f), dpi(30f)))
@@ -408,8 +412,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun dotBackground(selected: Boolean) = if (selected) {
-        rounded(Palette.accent, 9f, Color.argb(90, 242, 178, 74), 2f)
+        brassFill(9f, stroke = Color.argb(170, 255, 240, 200), strokeDp = 2f)
     } else {
-        rounded(Color.argb(0, 0, 0, 0), 9f, Color.argb(90, 132, 150, 168), 1.5f)
+        rounded(Color.argb(0, 0, 0, 0), 9f, Color.argb(160, 107, 77, 53), 1.5f)
     }
 }

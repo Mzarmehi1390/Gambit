@@ -37,7 +37,7 @@ import kotlin.math.tan
 private const val AMBER = 0xFFF2B24A.toInt()
 private const val CORAL = 0xFFEE6B4D.toInt()
 private const val MINT = 0xFF5AD2A8.toInt()
-private const val FRAME_COLOR = 0xFF2A2630.toInt()
+private const val FRAME_COLOR = 0xFF2A1B12.toInt()
 private const val MARK_COLOR = 0xB8F2B24A.toInt()
 private const val RING_COLOR = 0xA0EE6B4D.toInt()
 
@@ -1111,7 +1111,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
-        GLES20.glClearColor(0.031f, 0.043f, 0.067f, 1f)
+        GLES20.glClearColor(0.055f, 0.039f, 0.027f, 1f)
 
         boardMesh = GlMesh(BoardGeometry.board(IntArray(64) { 0xFF7C7C7C.toInt() }))
         frameMesh = GlMesh(BoardGeometry.frame(FRAME_COLOR))
@@ -2144,9 +2144,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                     float box = max(abs(p.x), abs(p.y)) / 6.4;
                     float pool = 1.0 - smoothstep(0.15, 1.0, box);
                     float halo = 1.0 - smoothstep(0.0, 5.5, length(p));
-                    vec3 floorColor = vec3(0.018, 0.024, 0.035)
-                        + vec3(0.030, 0.040, 0.058) * pool
-                        + vec3(0.055, 0.046, 0.034) * halo * 0.45;
+                    vec3 floorColor = vec3(0.020, 0.014, 0.010)
+                        + vec3(0.042, 0.028, 0.018) * pool
+                        + vec3(0.070, 0.052, 0.032) * halo * 0.45;
                     gl_FragColor = vec4(floorColor, pool * uAlpha);
                     return;
                 }
@@ -2155,7 +2155,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                     float below = max(uFloorY - vWorld.y, 0.0);
                     float fade = clamp(1.0 - below / 1.65, 0.0, 1.0);
                     fade = fade * fade;
-                    vec3 refl = mix(vColor.rgb, vColor.rgb * vec3(0.72, 0.82, 1.0), 0.5) * 0.75;
+                    vec3 refl = mix(vColor.rgb, vColor.rgb * vec3(1.0, 0.86, 0.68), 0.5) * 0.75;
                     gl_FragColor = vec4(refl, fade * uAlpha);
                     return;
                 }

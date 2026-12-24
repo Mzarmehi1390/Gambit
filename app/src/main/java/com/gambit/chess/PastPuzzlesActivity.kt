@@ -21,8 +21,8 @@ import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dp
 import com.gambit.chess.ui.dpi
-import com.gambit.chess.ui.hairline
 import com.gambit.chess.ui.label
+import com.gambit.chess.ui.panel
 import com.gambit.chess.ui.prepareWindow
 import com.gambit.chess.ui.screenRoot
 import com.gambit.chess.ui.scrollColumn
@@ -74,6 +74,7 @@ class PastPuzzlesActivity : Activity() {
 
         val (scroll, content) = scrollColumn(16f)
         list = content
+        content.setPadding(dpi(16f), dpi(6f), dpi(16f), dpi(28f))
         column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(screenRoot(column))
@@ -99,11 +100,10 @@ class PastPuzzlesActivity : Activity() {
             val day = today - offset
             val puzzle = Puzzles.daily(day)
             val row = archiveRow(day, today, puzzle, solvedDays.contains(day))
-            list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (offset < 29) lp.bottomMargin = dpi(10f)
+            list.addView(row, lp)
             rows.add(row)
-            if (offset < 29) {
-                list.addView(hairline(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpi(1f)))
-            }
         }
         if (!entered) {
             entered = true
@@ -116,7 +116,8 @@ class PastPuzzlesActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(2f), dpi(14f), dpi(2f), dpi(14f))
+            setPadding(dpi(14f), dpi(12f), dpi(12f), dpi(12f))
+            background = panel(18f, Palette.cardHi, Palette.card, Palette.line, 1f)
             isClickable = true
             isFocusable = true
             contentDescription = "$date, ${puzzle.theme}, ${puzzle.goal.label}${if (solved) ", solved" else ""}"
@@ -187,7 +188,7 @@ private class TickBadgeView(context: Context, private val solved: Boolean) : Vie
         } else {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = context.dp(1.2f)
-            paint.color = Color.argb(64, 132, 150, 168)
+            paint.color = Color.argb(150, 107, 77, 53)
             canvas.drawCircle(cx, cy, radius - paint.strokeWidth / 2f, paint)
         }
     }
