@@ -70,7 +70,7 @@ class MeshBuilder {
         quadIndices(a, b, c, d)
     }
 
-    /** An axis-aligned box; the king's cross on top of the crown is built from two of them. */
+    /** An axis-aligned box, optionally turned around the Y axis for details like merlons. */
     fun box(
         cx: Float,
         cy: Float,
@@ -78,20 +78,27 @@ class MeshBuilder {
         hx: Float,
         hy: Float,
         hz: Float,
-        color: FloatArray
+        color: FloatArray,
+        yawDeg: Float = 0f
     ) {
-        val x0 = cx - hx
-        val x1 = cx + hx
+        val yaw = Math.toRadians(yawDeg.toDouble()).toFloat()
+        val cs = cos(yaw)
+        val sn = sin(yaw)
+        fun corner(x: Float, y: Float, z: Float): FloatArray =
+            floatArrayOf(cx + x * cs + z * sn, y, cz - x * sn + z * cs)
+
+        val x0 = -hx
+        val x1 = hx
         val y0 = cy - hy
         val y1 = cy + hy
-        val z0 = cz - hz
-        val z1 = cz + hz
-        quad(floatArrayOf(x0, y0, z1), floatArrayOf(x1, y0, z1), floatArrayOf(x1, y1, z1), floatArrayOf(x0, y1, z1), color)
-        quad(floatArrayOf(x1, y0, z0), floatArrayOf(x0, y0, z0), floatArrayOf(x0, y1, z0), floatArrayOf(x1, y1, z0), color)
-        quad(floatArrayOf(x1, y0, z1), floatArrayOf(x1, y0, z0), floatArrayOf(x1, y1, z0), floatArrayOf(x1, y1, z1), color)
-        quad(floatArrayOf(x0, y0, z0), floatArrayOf(x0, y0, z1), floatArrayOf(x0, y1, z1), floatArrayOf(x0, y1, z0), color)
-        quad(floatArrayOf(x0, y1, z1), floatArrayOf(x1, y1, z1), floatArrayOf(x1, y1, z0), floatArrayOf(x0, y1, z0), color)
-        quad(floatArrayOf(x0, y0, z0), floatArrayOf(x1, y0, z0), floatArrayOf(x1, y0, z1), floatArrayOf(x0, y0, z1), color)
+        val z0 = -hz
+        val z1 = hz
+        quad(corner(x0, y0, z1), corner(x1, y0, z1), corner(x1, y1, z1), corner(x0, y1, z1), color)
+        quad(corner(x1, y0, z0), corner(x0, y0, z0), corner(x0, y1, z0), corner(x1, y1, z0), color)
+        quad(corner(x1, y0, z1), corner(x1, y0, z0), corner(x1, y1, z0), corner(x1, y1, z1), color)
+        quad(corner(x0, y0, z0), corner(x0, y0, z1), corner(x0, y1, z1), corner(x0, y1, z0), color)
+        quad(corner(x0, y1, z1), corner(x1, y1, z1), corner(x1, y1, z0), corner(x0, y1, z0), color)
+        quad(corner(x0, y0, z0), corner(x1, y0, z0), corner(x1, y0, z1), corner(x0, y0, z1), color)
     }
 
     /**
@@ -125,11 +132,27 @@ class MeshBuilder {
         for (i in 0 until points) {
             val radius = profile[i * 2]
             val y = profile[i * 2 + 1]
+            // Grooves and the foot of a profile are baked a little darker, like the
+            // carved shadow of a real turned piece, so the silhouette reads clearly.
+            val i0 = if (i > 0) i - 1 else 0
+            val i1 = if (i < points - 1) i + 1 else points - 1
+            val expected = (profile[i0 * 2] + profile[i1 * 2]) * 0.5f
+            val factor = when {
+                y < 0.001f -> 0.82f
+                radius < expected - 0.012f -> 0.68f
+                else -> 1f
+            }
+            val c = if (factor == 1f) color else floatArrayOf(
+                color[0] * factor,
+                color[1] * factor,
+                color[2] * factor,
+                color[3]
+            )
             for (j in 0..segments) {
                 val angle = TWO_PI * j / segments
                 val cs = cos(angle)
                 val sn = sin(angle)
-                vertex(radius * cs, y, radius * sn, nr[i] * cs, ny[i], nr[i] * sn, color)
+                vertex(radius * cs, y, radius * sn, nr[i] * cs, ny[i], nr[i] * sn, c)
             }
         }
 
@@ -182,6 +205,20 @@ class MeshBuilder {
             val narrow = radius * NARROW
             val z = spine[i * 2]
             val y = spine[i * 2 + 1]
+            val i0 = if (i > 0) i - 1 else 0
+            val i1 = if (i < points - 1) i + 1 else points - 1
+            val expected = (radii[i0] + radii[i1]) * 0.5f
+            val factor = when {
+                i == 0 -> 0.78f
+                radius < expected * 0.86f -> 0.70f
+                else -> 1f
+            }
+            val c = if (factor == 1f) color else floatArrayOf(
+                color[0] * factor,
+                color[1] * factor,
+                color[2] * factor,
+                color[3]
+            )
             for (j in 0..segments) {
                 val angle = TWO_PI * j / segments
                 val cs = cos(angle)
@@ -194,9 +231,9 @@ class MeshBuilder {
                 val az = nz[i] * cs / radius
                 val len = sqrt(ax * ax + ay * ay + az * az)
                 if (len > 1e-6f) {
-                    vertex(px, py, pz, ax / len, ay / len, az / len, color)
+                    vertex(px, py, pz, ax / len, ay / len, az / len, c)
                 } else {
-                    vertex(px, py, pz, 0f, 0f, 1f, color)
+                    vertex(px, py, pz, 0f, 0f, 1f, c)
                 }
             }
         }
@@ -230,6 +267,119 @@ class MeshBuilder {
             val a = ringStart + j
             val b = ringStart + j + 1
             if (ny >= 0f) triangle(center, a, b) else triangle(center, b, a)
+        }
+    }
+
+    /** An ellipsoid centred anywhere: crown balls, beads and the knight's eyes. */
+    fun sphere(
+        cx: Float,
+        cy: Float,
+        cz: Float,
+        rx: Float,
+        ry: Float,
+        rz: Float,
+        color: FloatArray,
+        segments: Int = 16,
+        rings: Int = 10
+    ) {
+        if (rx <= 0f || ry <= 0f || rz <= 0f || segments < 3 || rings < 2) return
+        val start = vertexCount
+        val row = segments + 1
+        val pi = Math.PI.toFloat()
+        for (r in 0..rings) {
+            val phi = pi * r / rings
+            val sp = sin(phi)
+            val cp = cos(phi)
+            for (j in 0..segments) {
+                val theta = TWO_PI * j / segments
+                val st = sin(theta)
+                val ct = cos(theta)
+                val x = cx + rx * sp * ct
+                val y = cy + ry * cp
+                val z = cz + rz * sp * st
+                var nx = sp * ct / rx
+                var ny = cp / ry
+                var nz = sp * st / rz
+                val len = sqrt(nx * nx + ny * ny + nz * nz)
+                if (len > 1e-6f) {
+                    nx /= len
+                    ny /= len
+                    nz /= len
+                } else {
+                    nx = 0f
+                    ny = if (cp >= 0f) 1f else -1f
+                    nz = 0f
+                }
+                vertex(x, y, z, nx, ny, nz, color)
+            }
+        }
+        for (r in 0 until rings) {
+            for (j in 0 until segments) {
+                val a = start + r * row + j
+                val b = a + row
+                quadIndices(a, a + 1, b + 1, b)
+            }
+        }
+    }
+
+    /** A small upright cone: the knight's pointed ears and other sharp details. */
+    fun cone(
+        cx: Float,
+        baseY: Float,
+        cz: Float,
+        radius: Float,
+        height: Float,
+        color: FloatArray,
+        segments: Int = 12
+    ) {
+        if (radius <= 0f || height <= 0f || segments < 3) return
+        for (j in 0 until segments) {
+            val a0 = TWO_PI * j / segments
+            val a1 = TWO_PI * (j + 1) / segments
+            val c0 = cos(a0)
+            val s0 = sin(a0)
+            val c1 = cos(a1)
+            val s1 = sin(a1)
+            var n0x = c0 * height
+            var n0y = radius
+            var n0z = s0 * height
+            var n1x = c1 * height
+            var n1y = radius
+            var n1z = s1 * height
+            val l0 = sqrt(n0x * n0x + n0y * n0y + n0z * n0z)
+            val l1 = sqrt(n1x * n1x + n1y * n1y + n1z * n1z)
+            n0x /= l0
+            n0y /= l0
+            n0z /= l0
+            n1x /= l1
+            n1y /= l1
+            n1z /= l1
+            var ntx = n0x + n1x
+            var nty = n0y + n1y
+            var ntz = n0z + n1z
+            val lt = sqrt(ntx * ntx + nty * nty + ntz * ntz)
+            if (lt > 1e-6f) {
+                ntx /= lt
+                nty /= lt
+                ntz /= lt
+            } else {
+                ntx = 0f
+                nty = 1f
+                ntz = 0f
+            }
+            val b0 = vertex(cx + radius * c0, baseY, cz + radius * s0, n0x, n0y, n0z, color)
+            val tip = vertex(cx, baseY + height, cz, ntx, nty, ntz, color)
+            val b1 = vertex(cx + radius * c1, baseY, cz + radius * s1, n1x, n1y, n1z, color)
+            triangle(b0, b1, tip)
+        }
+        val center = vertex(cx, baseY, cz, 0f, -1f, 0f, color)
+        val first = vertexCount
+        for (j in 0..segments) {
+            val a = TWO_PI * j / segments
+            vertex(cx + radius * cos(a), baseY, cz + radius * sin(a), 0f, -1f, 0f, color)
+        }
+        for (j in 0 until segments) {
+            triangle(center, first + j + 1, first + j)
         }
     }
 

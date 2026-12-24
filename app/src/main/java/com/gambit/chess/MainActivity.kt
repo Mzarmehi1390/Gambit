@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         stage = StageView(this).apply { heroCut = heroHeight }
         root.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val pieceSize = min(dpi(188f), (metrics.widthPixels * 0.48f).toInt())
+        val pieceSize = min(dpi(204f), (metrics.widthPixels * 0.52f).toInt())
         heroPiece = HeroPieceView(this)
         root.addView(
             heroPiece,
@@ -584,7 +584,7 @@ private class HeroPieceView(context: Context) : View(context) {
         )
         canvas.drawCircle(cx, cy + size * 0.08f, radius, glow)
         glow.shader = null
-        PieceArt.draw(canvas, WHITE or KNIGHT, cx, cy, size * 0.92f)
+        PieceArt.draw(canvas, WHITE or KNIGHT, cx, cy, size * 1.06f)
     }
 }
 

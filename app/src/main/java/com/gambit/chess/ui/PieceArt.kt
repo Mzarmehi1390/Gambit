@@ -24,19 +24,20 @@ import com.gambit.chess.game.typeOf
 /**
  * Renders the Staunton piece set (Cburnett, CC BY-SA 3.0) shipped as vector drawables.
  *
- * Each piece is rasterised once into a square bitmap at a single canonical resolution:
- * the vector is tinted to its material, lifted with soft upper-left light and a lower-right
- * shade, and wrapped in a crisp outline so it reads on every square. Afterwards the bitmap
- * is only scaled, so a board redraw never re-rasterises vector paths. A soft elliptical
- * drop shadow is drawn underneath when asked for, on the board and while a piece is dragged.
+ * Each piece is rasterised once into a high resolution square bitmap:
+ * the vector is tinted to its material with extra light/dark contrast, lifted with rich
+ * upper-left light and a lower-right shade, and wrapped in a bold outline so it reads on
+ * every square. Afterwards the bitmap is only scaled, so a board redraw never re-rasterises
+ * vector paths. A soft elliptical drop shadow is drawn underneath when asked for, on the
+ * board and while a piece is dragged.
  *
  * All twelve pieces are built on one background thread as soon as the app starts, so the
  * first move only ever scales finished bitmaps instead of rasterising vectors on the frame.
  */
 object PieceArt {
 
-    private const val CANON = 192
-    private const val INSET = 3
+    private const val CANON = 384
+    private const val INSET = 2
 
     private var resources: Resources? = null
     private val lock = Any()
@@ -231,12 +232,17 @@ object PieceArt {
         val gain: FloatArray
         val bias: FloatArray
         if (light) {
-            gain = matSnap.lightChannels()
+            val base = matSnap.lightChannels()
+            gain = floatArrayOf(
+                base[0] + (1f - base[0]) * 0.22f,
+                base[1] + (1f - base[1]) * 0.22f,
+                base[2] + (1f - base[2]) * 0.22f
+            )
             bias = floatArrayOf(0f, 0f, 0f)
         } else {
-            gain = floatArrayOf(0.72f, 0.72f, 0.72f)
+            gain = floatArrayOf(0.66f, 0.66f, 0.66f)
             val dark = matSnap.darkChannels()
-            bias = floatArrayOf(dark[0] * 0.8f, dark[1] * 0.8f, dark[2] * 0.8f)
+            bias = floatArrayOf(dark[0] * 0.62f, dark[1] * 0.62f, dark[2] * 0.62f)
         }
 
         val s = if (soft) 0.7725f else 1f
@@ -315,9 +321,9 @@ object PieceArt {
         shade.shader = LinearGradient(
             0f, 0f, CANON.toFloat(), CANON.toFloat(),
             intArrayOf(
-                Color.argb(if (light) 56 else 82, 255, 250, 238),
+                Color.argb(if (light) 74 else 98, 255, 250, 238),
                 Color.argb(0, 255, 255, 255),
-                Color.argb(if (light) 92 else 76, 0, 0, 0)
+                Color.argb(if (light) 116 else 104, 0, 0, 0)
             ),
             floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP
@@ -325,16 +331,16 @@ object PieceArt {
         sh.drawRect(0f, 0f, CANON.toFloat(), CANON.toFloat(), shade)
         shade.shader = RadialGradient(
             CANON * 0.32f, CANON * 0.26f, CANON * 0.46f,
-            intArrayOf(Color.argb(if (light) 46 else 68, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            intArrayOf(Color.argb(if (light) 58 else 90, 255, 255, 255), Color.argb(0, 255, 255, 255)),
             null, Shader.TileMode.CLAMP
         )
         sh.drawRect(0f, 0f, CANON.toFloat(), CANON.toFloat(), shade)
         shade.shader = null
         shade.xfermode = null
 
-        // A crisp outline around the silhouette: light pieces get a dark ink line, dark
-        // pieces a soft ivory one, so every piece stands out from every square.
-        val outlineColor = if (light) Color.argb(165, 26, 20, 14) else Color.argb(120, 240, 231, 214)
+        // A bold outline around the silhouette: light pieces get a deep ink line, dark
+        // pieces a bright ivory rim, so every piece stands out from every square.
+        val outlineColor = if (light) Color.argb(240, 14, 11, 8) else Color.argb(225, 252, 246, 232)
         val outline = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
         val oc = Canvas(outline)
         oc.drawBitmap(raw, 0f, 0f, null)
@@ -347,18 +353,19 @@ object PieceArt {
         val finalBitmap = Bitmap.createBitmap(CANON, CANON, Bitmap.Config.ARGB_8888)
         val fc = Canvas(finalBitmap)
         val line = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val off = CANON / 148f
-        for (i in 0 until 8) {
-            val a = Math.PI * 2.0 * i / 8.0
+        val off = CANON / 72f
+        for (i in 0 until 16) {
+            val a = Math.PI * 2.0 * i / 16.0
             fc.drawBitmap(
                 outline,
-                (Math.cos(a) * off.toDouble()).toFloat(),
-                (Math.sin(a) * off.toDouble()).toFloat(),
+                (Math.cos(a) * off).toFloat(),
+                (Math.sin(a) * off).toFloat(),
                 line
             )
         }
         // A touch more weight under the base, like a real ink line.
-        fc.drawBitmap(outline, 0f, off * 0.75f, line)
+        fc.drawBitmap(outline, 0f, off * 0.7f, line)
+        fc.drawBitmap(outline, 0f, off * 1.15f, line)
         fc.drawBitmap(tinted, 0f, 0f, line)
         outline.recycle()
         tinted.recycle()

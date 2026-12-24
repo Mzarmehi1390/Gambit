@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import com.gambit.chess.game.EMPTY
 import com.gambit.chess.game.GameState
+import com.gambit.chess.game.KNIGHT
 import com.gambit.chess.game.Mv
 import com.gambit.chess.game.PAWN
 import com.gambit.chess.game.WHITE
@@ -1347,8 +1348,16 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         val pieceFinish = view.pieceFinish
         if (pieceFinish !== lastPieceFinish) {
             lastPieceFinish = pieceFinish
-            pieceLight = pieceFinish.lightChannels()
-            pieceDark = pieceFinish.darkChannels()
+            val light = pieceFinish.lightChannels()
+            val dark = pieceFinish.darkChannels()
+            // Pieces read clearly against every board: the light side is lifted towards
+            // ivory and the dark side is kept out of pure black, so details stay visible.
+            for (i in 0 until 3) {
+                light[i] = (light[i] + (1f - light[i]) * 0.18f).coerceIn(0f, 1f)
+                dark[i] = (dark[i] * 0.82f + 0.09f).coerceIn(0f, 1f)
+            }
+            pieceLight = light
+            pieceDark = dark
         }
         val lightSide = pieceLight
         val darkSide = pieceDark
@@ -1544,7 +1553,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         setGrain(pieceFinish.grain)
         setSpecular(pieceFinish.specular)
         setShininess(pieceFinish.shininess)
-        setRim(0.62f)
+        setRim(0.95f)
         setAlpha(1f)
         for (square in 0..63) {
             val piece = snapshot.squares[square]
@@ -1558,7 +1567,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 BoardGeometry.squareX(square),
                 0f,
                 BoardGeometry.squareZ(square),
-                if (white) 0f else 180f,
+                yawFor(piece),
                 1f
             )
             setSide(if (white) lightSide else darkSide)
@@ -1577,7 +1586,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                         BoardGeometry.squareX(sel),
                         Motion.SELECT_LIFT,
                         BoardGeometry.squareZ(sel),
-                        if (white) 0f else 180f,
+                        yawFor(piece),
                         Motion.SELECT_SCALE
                     )
                     setSide(if (white) lightSide else darkSide)
@@ -1590,12 +1599,13 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             val cx = BoardGeometry.squareX(snapshot.promoSquare)
             val cz = BoardGeometry.squareZ(snapshot.promoSquare)
             for (i in snapshot.promoPieces.indices) {
-                val mesh = pieceMeshes[snapshot.promoPieces[i]] ?: continue
+                val promo = snapshot.promoPieces[i]
+                val mesh = pieceMeshes[promo] ?: continue
                 place(
                     cx + (i - 1.5f) * GlBoardView.PROMO_SPACING,
                     GlBoardView.PROMO_Y,
                     cz,
-                    0f,
+                    yawFor(promo),
                     GlBoardView.PROMO_SCALE
                 )
                 setBase(lightSide[0], lightSide[1], lightSide[2])
@@ -1689,7 +1699,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         if (len > 1e-4f && tilt != 0f) {
             Matrix.rotateM(model, 0, tilt, dz / len, 0f, -dx / len)
         }
-        Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, yawFor(anim.piece), 0f, 1f, 0f)
         Matrix.scaleM(model, 0, pop, pop, pop)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
         setSide(if (white) pieceLight else pieceDark)
@@ -1716,7 +1726,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         setGrain(finish.grain)
         setSpecular(finish.specular)
         setShininess(finish.shininess)
-        setRim(0.62f)
+        setRim(0.95f)
         setAlpha(1f)
     }
 
@@ -1729,7 +1739,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         val sxz = 1f + 0.03f * squash
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, BoardGeometry.squareX(anim.to), 0f, BoardGeometry.squareZ(anim.to))
-        Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, yawFor(anim.piece), 0f, 1f, 0f)
         Matrix.scaleM(model, 0, sxz, sy, sxz)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
         setSide(if (white) pieceLight else pieceDark)
@@ -1767,7 +1777,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         Matrix.translateM(model, 0, sx + dx * pivot, 0f, sz + dz * pivot)
         Matrix.rotateM(model, 0, angle, dz, 0f, -dx)
         Matrix.translateM(model, 0, -dx * pivot, 0f, -dz * pivot)
-        Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
+        Matrix.rotateM(model, 0, yawFor(anim.captured), 0f, 1f, 0f)
         GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
         setSide(if (white) pieceLight else pieceDark)
         setAlpha(alpha)
@@ -1779,11 +1789,21 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private fun drawPiece(piece: Int, x: Float, y: Float, z: Float, scale: Float, alpha: Float) {
         val mesh = pieceMeshes[typeOf(piece)] ?: return
         val white = colorOf(piece) == WHITE
-        place(x, y, z, if (white) 0f else 180f, scale)
+        place(x, y, z, yawFor(piece), scale)
         setSide(if (white) pieceLight else pieceDark)
         setAlpha(alpha)
         mesh.draw(aPos, aNormal, aColor)
         setAlpha(1f)
+    }
+
+    /** The knights are turned sideways so their horse-head profile faces the camera. */
+    private fun yawFor(piece: Int): Float {
+        val white = colorOf(piece) == WHITE
+        return if (typeOf(piece) == KNIGHT) {
+            if (white) 90f else 270f
+        } else {
+            if (white) 0f else 180f
+        }
     }
 
     private fun place(x: Float, y: Float, z: Float, degrees: Float, scale: Float) {

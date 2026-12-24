@@ -333,7 +333,7 @@ class BoardView @JvmOverloads constructor(
                     canvas, piece,
                     fx + (tx - fx) * e,
                     fy + (ty - fy) * e,
-                    cell * 0.94f * pop
+                    cell * 1.02f * pop
                 )
             }
             if (t >= 1f) {
@@ -350,12 +350,12 @@ class BoardView @JvmOverloads constructor(
                 PieceArt.drawShadow(
                     canvas,
                     dragX + cell * 0.01f,
-                    dragY + cell * 0.32f,
-                    cell * 0.86f,
-                    cell * 0.26f,
-                    122
+                    dragY + cell * 0.34f,
+                    cell * 0.94f,
+                    cell * 0.28f,
+                    128
                 )
-                PieceArt.draw(canvas, piece, dragX, dragY, cell * 1.06f, 255, false)
+                PieceArt.draw(canvas, piece, dragX, dragY, cell * 1.12f, 255, false)
             }
         }
 
@@ -1029,10 +1029,10 @@ class BoardView @JvmOverloads constructor(
             PieceArt.drawShadow(
                 canvas,
                 cx,
-                cy + cell * 0.385f,
-                cell * 0.62f,
-                cell * 0.15f,
-                106
+                cy + cell * 0.40f,
+                cell * 0.68f,
+                cell * 0.17f,
+                126
             )
         }
         for (sq in 0..63) {
@@ -1044,7 +1044,7 @@ class BoardView @JvmOverloads constructor(
             val cx = centerX(sq)
             val cy = centerY(sq)
             if (cx < left || cx > right || cy < top || cy > bottom) continue
-            PieceArt.draw(canvas, piece, cx, cy, cell * 0.96f, 255, false)
+            PieceArt.draw(canvas, piece, cx, cy, cell * 1.04f, 255, false)
         }
     }
 
@@ -1097,7 +1097,7 @@ class BoardView @JvmOverloads constructor(
             val cx = left + step / 2f
             val cy = py + ph / 2f
             PieceArt.drawShadow(canvas, cx, cy + ph * 0.30f, ph * 0.52f, ph * 0.12f, 90)
-            PieceArt.draw(canvas, Mv.promo(m) or st.side, cx, cy, ph * 0.86f, 255, false)
+            PieceArt.draw(canvas, Mv.promo(m) or st.side, cx, cy, ph * 0.96f, 255, false)
         }
     }
 

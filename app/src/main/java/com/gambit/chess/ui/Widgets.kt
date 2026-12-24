@@ -175,8 +175,8 @@ class CapturedRow @JvmOverloads constructor(context: Context, attrs: AttributeSe
     override fun onDraw(canvas: Canvas) {
         if (pieces.isEmpty() && advantage == 0) return
         val h = height.toFloat()
-        val size = h * 1.15f
-        val cy = h * 0.55f
+        val size = h * 1.28f
+        val cy = h * 0.54f
         var x = 0f
         for (p in pieces) {
             PieceArt.draw(canvas, p, x + size / 2f, cy, size, 255, false)
