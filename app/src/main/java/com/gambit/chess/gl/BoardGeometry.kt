@@ -100,6 +100,20 @@ object BoardGeometry {
         return builder.build()
     }
 
+    /** A unit square facing up: the shader turns it into the check square's pulse. */
+    fun glowSquare(color: Int): MeshData {
+        val builder = MeshBuilder()
+        val c = rgba(color)
+        builder.quad(
+            floatArrayOf(-0.5f, 0f, -0.5f),
+            floatArrayOf(-0.5f, 0f, 0.5f),
+            floatArrayOf(0.5f, 0f, 0.5f),
+            floatArrayOf(0.5f, 0f, -0.5f),
+            c
+        )
+        return builder.build()
+    }
+
     private fun band(
         builder: MeshBuilder,
         innerHalf: Float,

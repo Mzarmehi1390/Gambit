@@ -120,12 +120,15 @@ programs and buffers and builds them again on return, and when frames keep avera
 22 ms it steps one profile down. The game state, the clocks and the engine never read
 anything from the renderer.
 
-**Motion** — a move on the 3D board lifts off its square, arcs over the board and settles
-on the target; a captured piece keeps its square until the moving piece lands, then it
-shrinks and fades away. A piece can also be dragged: it follows the finger lifted above
-the board while the legal-move markers stay up, and drops on the square under the finger.
-Promotion picks one of the four pieces and then plays the same arc. Only the moving
-piece's place in the world changes per frame; the board itself is laid out once.
+**Motion** — a move on the 3D board lifts off its square, leans into the arc and lands with
+a tiny settle and a soft shadow that widens and lightens as it rises; a captured piece keeps
+its square until the moving piece lands, then topples over its edge and falls away; the
+selected piece rises a touch above its square; the check square breathes with a slow coral
+pulse; the idle camera drifts gently when nothing is happening; and switching between the 2D
+and the 3D board cross-fades instead of snapping. A piece can also be dragged: it follows the
+finger lifted above the board while the legal-move markers stay up, and drops on the square
+under the finger. Promotion picks one of the four pieces and then plays the same arc. Only the
+moving piece's place in the world changes per frame; the board itself is laid out once.
 
 **Materials** — the board and the pieces can be made of polished wood, marble, matte
 ceramic, obsidian or ivory. The patterns are procedural, written in the fragment shader

@@ -182,5 +182,24 @@ object Motion {
             .start()
     }
 
+    /**
+     * Fades a view to [toAlpha] and runs [onEnd] when it lands, snapping straight there
+     * when the system animations are turned off. Used to cross-fade the 2D and 3D boards.
+     */
+    fun fade(view: View, toAlpha: Float, durationMs: Long = 240L, onEnd: () -> Unit = {}) {
+        view.animate().cancel()
+        if (!enabled(view.context)) {
+            view.alpha = toAlpha
+            onEnd()
+            return
+        }
+        view.animate()
+            .alpha(toAlpha)
+            .setDuration(durationMs)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction(onEnd)
+            .start()
+    }
+
     private const val MAX_STAGGER = 480L
 }

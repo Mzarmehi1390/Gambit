@@ -627,28 +627,61 @@ class GameActivity : Activity() {
      * clocks and the engine are never touched: both views read the same GameState.
      */
     private fun applyBoard() {
-        if (use3d && glAvailable) {
+        val show3d = use3d && glAvailable
+        if (show3d) {
             val quality = GlSupport.quality(this, store.quality)
             val view = board3d ?: GlBoardView(this, quality, store.quality == QualityRules.AUTO).also { created ->
                 created.onMove = { move -> onBoardMove(move) }
                 boardHost.addView(
                     created,
+                    0,
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 )
                 board3d = created
                 qualitySetting = store.quality
             }
             view.visibility = View.VISIBLE
-            board2d.visibility = View.GONE
             board = view
+            modeButton.setTint(Palette.accent)
+            rebindBoard()
+            refreshUi()
+            // Cross-fade: the 2D board stays on top and fades away over the 3D board.
+            if (board2d.visibility == View.VISIBLE) {
+                board2d.interactive = false
+                if (board2d.alpha <= 0f) {
+                    board2d.visibility = View.GONE
+                    board2d.alpha = 1f
+                } else {
+                    Motion.fade(board2d, 0f) {
+                        if (board === view) {
+                            board2d.visibility = View.GONE
+                            board2d.alpha = 1f
+                        }
+                    }
+                }
+            } else {
+                board2d.alpha = 1f
+            }
         } else {
-            board3d?.visibility = View.GONE
-            board2d.visibility = View.VISIBLE
+            val previous = board3d
+            val crossFade = previous != null && previous.visibility == View.VISIBLE
             board = board2d
+            modeButton.setTint(Palette.text)
+            if (board2d.visibility != View.VISIBLE) {
+                board2d.alpha = 0f
+                board2d.visibility = View.VISIBLE
+            }
+            rebindBoard()
+            refreshUi()
+            if (crossFade) {
+                Motion.fade(board2d, 1f) {
+                    if (board === board2d) previous?.visibility = View.GONE
+                }
+            } else {
+                board2d.alpha = 1f
+                previous?.visibility = View.GONE
+            }
         }
-        modeButton.setTint(if (use3d && glAvailable) Palette.accent else Palette.text)
-        rebindBoard()
-        refreshUi()
     }
 
     /**

@@ -47,7 +47,9 @@ internal class BoardFrame(
     val targets: IntArray,
     val captures: IntArray,
     val promoSquare: Int,
-    val promoPieces: IntArray
+    val promoPieces: IntArray,
+    val selected: Int,
+    val checkSquare: Int
 )
 
 /** A move being played: the arc it travels, the piece and what it took. */
@@ -133,9 +135,14 @@ class GlBoardView @JvmOverloads constructor(
         const val PROMO_SCALE = 0.62f
         const val PROMO_Y = 0.04f
 
-        /** How long a move flies and how long a captured piece takes to leave. */
+        /** How long a move flies, settles after landing and a captured piece takes to fall. */
         const val MOVE_MS = 220L
-        const val FADE_MS = 170L
+        const val SETTLE_MS = 150L
+        const val TOPPLE_MS = 320L
+
+        /** How far the idle camera drifts, in degrees, and how long its sway takes. */
+        const val DRIFT_AZIMUTH = 2.4f
+        const val DRIFT_PITCH = 0.7f
     }
 
     /** The profile the renderer runs at: resolution, shadows and anti-aliasing. */
@@ -202,6 +209,12 @@ class GlBoardView @JvmOverloads constructor(
     private var lastTapTime = 0L
     private var lastTapX = 0f
     private var lastTapY = 0f
+
+    /** How much of the idle camera drift is blended in right now: 0..1. */
+    @Volatile
+    internal var idleBlend = 0f
+
+    private var lastInteraction = SystemClock.uptimeMillis()
 
     /** Two fingers zoom the board; the orbit keeps the camera inside its limits. */
     private val scaleDetector = android.view.ScaleGestureDetector(
@@ -412,15 +425,17 @@ class GlBoardView @JvmOverloads constructor(
         val st = gameState
         val squares = IntArray(64)
         val colors = IntArray(64)
+        var checkSquare = -1
         if (st != null) {
             System.arraycopy(st.board, 0, squares, 0, 64)
             val kingSquare = if (st.inCheck(st.side)) st.kingSquare(st.side) else -1
+            checkSquare = kingSquare
             for (sq in 0..63) {
                 val light = ((sq shr 3) + (sq and 7)) % 2 == 1
                 var color = if (light) themeValue.light else themeValue.dark
                 if (sq == lastFrom || sq == lastTo) color = BoardGeometry.blend(color, AMBER, 0.30f)
                 if (sq == selected) color = BoardGeometry.blend(color, AMBER, 0.55f)
-                if (sq == kingSquare) color = BoardGeometry.blend(color, CORAL, 0.55f)
+                if (sq == kingSquare) color = BoardGeometry.blend(color, CORAL, 0.45f)
                 if (hintFrom >= 0 && (sq == hintFrom || sq == hintTo)) color = BoardGeometry.blend(color, MINT, 0.45f)
                 colors[sq] = color
             }
@@ -445,7 +460,9 @@ class GlBoardView @JvmOverloads constructor(
             targets = targetSquares,
             captures = captureSquares.toIntArray(),
             promoSquare = promoSquare,
-            promoPieces = promoPieces
+            promoPieces = promoPieces,
+            selected = selected,
+            checkSquare = checkSquare
         )
         requestRender()
     }
@@ -454,6 +471,7 @@ class GlBoardView @JvmOverloads constructor(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!interactiveValue) return false
+        lastInteraction = SystemClock.uptimeMillis()
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> onPress(event)
@@ -619,6 +637,35 @@ class GlBoardView @JvmOverloads constructor(
         requestRender()
     }
 
+    // ---------------------------------------------------------------- idle drift
+
+    /** True while a move or a capture is still playing on the board. */
+    internal fun animBusy(now: Long): Boolean {
+        val a = anim ?: return false
+        val elapsed = now - a.start
+        val tail = if (a.captured != EMPTY) TOPPLE_MS else SETTLE_MS
+        return elapsed < MOVE_MS + tail
+    }
+
+    /** The board is idle when no finger, drag, promotion or move is on it. */
+    internal fun driftActive(now: Long): Boolean =
+        UiMotion.enabled(context) &&
+            !dragging && !orbiting && promoOptions.isEmpty() &&
+            !animBusy(now) &&
+            now - lastInteraction >= 600L
+
+    /** The azimuth including the gentle idle sway. */
+    internal fun effectiveAzimuth(now: Long): Float {
+        val sway = (sin(now / 2400.0) * DRIFT_AZIMUTH * idleBlend).toFloat()
+        return cameraAzimuth + sway
+    }
+
+    /** The pitch including the gentle idle sway. */
+    internal fun effectivePitch(now: Long): Float {
+        val nod = (sin(now / 3100.0 + 1.4) * DRIFT_PITCH * idleBlend).toFloat()
+        return cameraPitch + nod
+    }
+
     override fun performClick(): Boolean {
         super.performClick()
         return true
@@ -668,8 +715,9 @@ class GlBoardView @JvmOverloads constructor(
         val aspect = w / h
         val projection = FloatArray(16)
         val view = FloatArray(16)
+        val now = SystemClock.uptimeMillis()
         Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
-        Camera3D.viewMatrix(view, aspect, cameraAzimuth, cameraPitch, cameraZoom)
+        Camera3D.viewMatrix(view, aspect, effectiveAzimuth(now), effectivePitch(now), cameraZoom)
         val out = FloatArray(16)
         Matrix.multiplyMM(out, 0, projection, 0, view, 0)
         return out
@@ -875,6 +923,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var ringMesh: GlMesh? = null
     private var shadowMesh: GlMesh? = null
     private var floorMesh: GlMesh? = null
+    private var checkGlowMesh: GlMesh? = null
 
     /** Offscreen target, used when the profile renders above or below the screen size. */
     private var fboId = 0
@@ -891,6 +940,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
 
     private val budget = FrameBudget(QualityRules.BUDGET_MS)
     private var lastFrameNs = 0L
+    private var lastSoftNs = 0L
     private var continuous = false
 
     private var builtVersion = -1
@@ -941,6 +991,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         ringMesh = GlMesh(BoardGeometry.ring(0.335f, 0.405f, RING_COLOR))
         shadowMesh = GlMesh(BoardGeometry.disc(0.5f, 0xFF000000.toInt()))
         floorMesh = GlMesh(BoardGeometry.floor(0xFFFFFFFF.toInt()))
+        checkGlowMesh = GlMesh(BoardGeometry.glowSquare(CORAL))
         for (type in 1..6) pieceMeshes[type] = GlMesh(Pieces.build(type))
 
         blitProgram = GlProgram.build(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
@@ -968,6 +1019,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         ringMesh = null
         shadowMesh = null
         floorMesh = null
+        checkGlowMesh = null
         blitQuad = null
         for (i in pieceMeshes.indices) pieceMeshes[i] = null
         builtVersion = -1
@@ -1099,11 +1151,22 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         }
         lastFrameNs = nowNs
 
+        // The idle camera drift eases in when nothing is happening on the board and
+        // eases straight back out as soon as a finger, a drag or a move takes over.
+        val nowMs = SystemClock.uptimeMillis()
+        val driftTarget = if (view.driftActive(nowMs)) 1f else 0f
+        var blend = view.idleBlend + (driftTarget - view.idleBlend) * 0.12f
+        if (blend < 0.002f && driftTarget == 0f) blend = 0f
+        if (blend > 0.998f && driftTarget == 1f) blend = 1f
+        view.idleBlend = blend
+
         val aspect = surfaceW.toFloat() / surfaceH.toFloat()
+        val azimuth = view.effectiveAzimuth(nowMs)
+        val pitch = view.effectivePitch(nowMs)
         Matrix.perspectiveM(projection, 0, Camera3D.FOV, aspect, Camera3D.NEAR, Camera3D.FAR)
-        Camera3D.viewMatrix(viewMatrix, aspect, view.cameraAzimuth, view.cameraPitch, view.cameraZoom)
+        Camera3D.viewMatrix(viewMatrix, aspect, azimuth, pitch, view.cameraZoom)
         Matrix.multiplyMM(viewProjection, 0, projection, 0, viewMatrix, 0)
-        val eye = Camera3D.eye(aspect, view.cameraAzimuth, view.cameraPitch, view.cameraZoom)
+        val eye = Camera3D.eye(aspect, azimuth, pitch, view.cameraZoom)
 
         // A profile that renders above or below the screen size goes through the target:
         // larger for anti-aliasing, smaller to fill fewer pixels.
@@ -1165,14 +1228,17 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         val now = SystemClock.uptimeMillis()
         val anim = view.anim
         var flight = 1f
-        var fade = 1f
+        var settle = 1f
+        var topple = 1f
         if (anim != null) {
-            val elapsed = now - anim.start
+            val elapsed = (now - anim.start).coerceAtLeast(0L)
             flight = (elapsed.toFloat() / GlBoardView.MOVE_MS).coerceIn(0f, 1f)
-            fade = ((elapsed - GlBoardView.MOVE_MS).toFloat() / GlBoardView.FADE_MS).coerceIn(0f, 1f)
+            settle = ((elapsed - GlBoardView.MOVE_MS).toFloat() / GlBoardView.SETTLE_MS).coerceIn(0f, 1f)
+            topple = ((elapsed - GlBoardView.MOVE_MS).toFloat() / GlBoardView.TOPPLE_MS).coerceIn(0f, 1f)
         }
         val dragPiece = view.drag
         val shadows = view.quality.shadows
+        val motionOn = UiMotion.enabled(view.context)
 
         // The studio floor and the faint mirrored board beneath it, only on the profiles
         // that can afford the extra passes.
@@ -1225,13 +1291,21 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                 if (dragPiece != null && square == dragPiece.square) continue
                 val x = BoardGeometry.squareX(square)
                 val z = BoardGeometry.squareZ(square)
+                val raised = snapshot.selected == square && dragPiece == null
                 if (shadows >= 2) {
-                    place(x - 0.045f, 0.004f, z - 0.04f, 0f, 1.3f)
-                    GLES20.glUniform1f(uAlpha, 0.24f)
+                    place(x - 0.045f, 0.004f, z - 0.04f, 0f, if (raised) 1.44f else 1.3f)
+                    GLES20.glUniform1f(uAlpha, if (raised) 0.16f else 0.24f)
                     shadowMesh?.draw(aPos, aNormal, aColor)
                 }
-                place(x - 0.025f, 0.0045f, z - 0.02f, 0f, 0.88f)
-                GLES20.glUniform1f(uAlpha, if (shadows >= 2) 0.4f else 0.46f)
+                place(x - 0.025f, 0.0045f, z - 0.02f, 0f, if (raised) 1.0f else 0.88f)
+                GLES20.glUniform1f(
+                    uAlpha,
+                    when {
+                        raised -> 0.26f
+                        shadows >= 2 -> 0.4f
+                        else -> 0.46f
+                    }
+                )
                 shadowMesh?.draw(aPos, aNormal, aColor)
             }
         }
@@ -1251,6 +1325,23 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             ringMesh?.draw(aPos, aNormal, aColor)
         }
 
+        // The check square breathes with a slow coral pulse while the king is in check.
+        if (snapshot.checkSquare >= 0) {
+            val breath = if (motionOn) (0.5 + 0.5 * Math.sin(now / 540.0)).toFloat() else 0.5f
+            GLES20.glUniform1f(uRim, 0f)
+            GLES20.glUniform1i(uMaterial, -5)
+            GLES20.glUniform1f(uAlpha, 0.28f + 0.58f * breath)
+            place(
+                BoardGeometry.squareX(snapshot.checkSquare),
+                0.004f,
+                BoardGeometry.squareZ(snapshot.checkSquare),
+                0f,
+                1f
+            )
+            checkGlowMesh?.draw(aPos, aNormal, aColor)
+            GLES20.glUniform1f(uAlpha, 1f)
+        }
+
         // Pieces: the finish of the piece material, on the light and on the dark side,
         // with the studio rim tracing their silhouettes.
         GLES20.glUniform1i(uMaterial, pieceFinish.pattern)
@@ -1262,8 +1353,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         for (square in 0..63) {
             val piece = snapshot.squares[square]
             if (piece == EMPTY) continue
-            if (anim != null && flight < 1f && square == anim.to) continue
+            if (anim != null && (flight < 1f || settle < 1f) && square == anim.to) continue
             if (dragPiece != null && square == dragPiece.square) continue
+            if (snapshot.selected == square && dragPiece == null) continue
             val mesh = pieceMeshes[typeOf(piece)] ?: continue
             val white = colorOf(piece) == WHITE
             place(
@@ -1276,6 +1368,28 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             val side = if (white) lightSide else darkSide
             GLES20.glUniform3f(uBase, side[0], side[1], side[2])
             mesh.draw(aPos, aNormal, aColor)
+        }
+
+        // The selected piece rises a touch above its square.
+        if (snapshot.selected >= 0 && dragPiece == null) {
+            val sel = snapshot.selected
+            val piece = snapshot.squares.getOrElse(sel) { EMPTY }
+            if (piece != EMPTY) {
+                val mesh = pieceMeshes[typeOf(piece)]
+                if (mesh != null) {
+                    val white = colorOf(piece) == WHITE
+                    place(
+                        BoardGeometry.squareX(sel),
+                        Motion.SELECT_LIFT,
+                        BoardGeometry.squareZ(sel),
+                        if (white) 0f else 180f,
+                        Motion.SELECT_SCALE
+                    )
+                    val side = if (white) lightSide else darkSide
+                    GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+                    mesh.draw(aPos, aNormal, aColor)
+                }
+            }
         }
 
         if (snapshot.promoSquare >= 0) {
@@ -1295,28 +1409,34 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             }
         }
 
-        // The captured piece keeps its square until the flying piece lands, then leaves.
+        // The captured piece keeps its square until the flying piece lands, then topples
+        // over and falls away.
         if (anim != null && anim.captured != EMPTY) {
             val sx = BoardGeometry.squareX(anim.capturedSquare)
             val sz = BoardGeometry.squareZ(anim.capturedSquare)
             if (flight < 1f) {
                 drawPiece(anim.captured, sx, 0f, sz, 1f, 1f)
-            } else if (fade < 1f) {
-                drawPiece(anim.captured, sx, 0.18f * fade, sz, Motion.captureScale(fade), 1f - fade)
+            } else if (topple < 1f) {
+                drawToppled(anim, sx, sz, topple)
             }
         }
 
-        // The piece in flight: it lifts off its square, arcs over the board and lands.
+        // The piece in flight: it lifts off its square, leans into the arc and casts a
+        // soft shadow that widens and lightens as it rises.
         if (anim != null && flight < 1f) {
-            val point = Motion.position(
-                BoardGeometry.squareX(anim.from),
-                BoardGeometry.squareZ(anim.from),
-                BoardGeometry.squareX(anim.to),
-                BoardGeometry.squareZ(anim.to),
-                flight
-            )
+            val fromX = BoardGeometry.squareX(anim.from)
+            val fromZ = BoardGeometry.squareZ(anim.from)
+            val toX = BoardGeometry.squareX(anim.to)
+            val toZ = BoardGeometry.squareZ(anim.to)
+            val point = Motion.position(fromX, fromZ, toX, toZ, flight)
             GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
-            drawPiece(anim.piece, point[0], point[1], point[2], 1f + 0.05f * (point[1] / Motion.LIFT), 1f)
+            drawFlightShadow(point[0], point[2], point[1])
+            drawFlyingPiece(anim, point[0], point[1], point[2], flight, toX - fromX, toZ - fromZ)
+        }
+
+        // The tiny squash as the piece settles on its landing square.
+        if (anim != null && flight >= 1f && settle < 1f) {
+            drawSettlePiece(anim, settle)
         }
 
         // The piece under the finger: lifted above the board, on top of everything.
@@ -1328,10 +1448,133 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             }
         }
 
-        continuous = anim != null && (flight < 1f || fade < 1f)
+        val capturedBusy = anim != null && anim.captured != EMPTY && topple < 1f
+        continuous = anim != null && (flight < 1f || settle < 1f || capturedBusy)
         if (continuous) {
             view.requestRender()
         }
+
+        // Slow ambient motion (the check pulse and the idle camera drift) is drawn at a
+        // calm cadence rather than every frame, so it never eats the frame budget.
+        val softWanted = (snapshot.checkSquare >= 0 && motionOn) ||
+            view.idleBlend > 0.001f ||
+            view.driftActive(now)
+        if (softWanted) {
+            val nowNs = System.nanoTime()
+            if (nowNs - lastSoftNs >= SOFT_FRAME_NS) {
+                lastSoftNs = nowNs
+                view.requestRender()
+            }
+        }
+    }
+
+    /** The piece in flight: tilted into the direction of travel and slightly enlarged. */
+    private fun drawFlyingPiece(
+        anim: MoveAnim,
+        x: Float,
+        y: Float,
+        z: Float,
+        flight: Float,
+        dx: Float,
+        dz: Float
+    ) {
+        val mesh = pieceMeshes[typeOf(anim.piece)] ?: return
+        val white = colorOf(anim.piece) == WHITE
+        val len = kotlin.math.sqrt(dx * dx + dz * dz)
+        val tilt = Motion.travelTilt(flight)
+        val pop = 1f + 0.05f * (y / Motion.LIFT)
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, x, y, z)
+        if (len > 1e-4f && tilt != 0f) {
+            Matrix.rotateM(model, 0, tilt, dz / len, 0f, -dx / len)
+        }
+        Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
+        Matrix.scaleM(model, 0, pop, pop, pop)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+        val side = if (white) pieceLight else pieceDark
+        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+        GLES20.glUniform1f(uAlpha, 1f)
+        mesh.draw(aPos, aNormal, aColor)
+    }
+
+    /** A soft shadow on the board under the piece in flight. */
+    private fun drawFlightShadow(x: Float, z: Float, height: Float) {
+        val fly = (height / Motion.LIFT).coerceIn(0f, 1f)
+        GLES20.glDepthMask(false)
+        GLES20.glUniform1i(uMaterial, -2)
+        GLES20.glUniform1f(uRim, 0f)
+        GLES20.glUniform1f(uGrain, 0f)
+        GLES20.glUniform1f(uSpecular, 0f)
+        GLES20.glUniform1f(uShininess, 8f)
+        GLES20.glUniform3f(uBase, 1f, 1f, 1f)
+        place(x - 0.05f, 0.006f, z - 0.04f, 0f, 0.9f + 0.65f * fly)
+        GLES20.glUniform1f(uAlpha, 0.34f * (1f - 0.45f * fly))
+        shadowMesh?.draw(aPos, aNormal, aColor)
+        GLES20.glDepthMask(true)
+        val finish = view.pieceFinish
+        GLES20.glUniform1i(uMaterial, finish.pattern)
+        GLES20.glUniform1f(uGrain, finish.grain)
+        GLES20.glUniform1f(uSpecular, finish.specular)
+        GLES20.glUniform1f(uShininess, finish.shininess)
+        GLES20.glUniform1f(uRim, 0.62f)
+        GLES20.glUniform1f(uAlpha, 1f)
+    }
+
+    /** The piece at its landing square, squashing a hair and springing back to rest. */
+    private fun drawSettlePiece(anim: MoveAnim, settle: Float) {
+        val mesh = pieceMeshes[typeOf(anim.piece)] ?: return
+        val white = colorOf(anim.piece) == WHITE
+        val squash = Motion.settleSquash(settle)
+        val sy = 1f - 0.065f * squash
+        val sxz = 1f + 0.03f * squash
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, BoardGeometry.squareX(anim.to), 0f, BoardGeometry.squareZ(anim.to))
+        Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
+        Matrix.scaleM(model, 0, sxz, sy, sxz)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+        val side = if (white) pieceLight else pieceDark
+        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+        GLES20.glUniform1f(uAlpha, 1f)
+        mesh.draw(aPos, aNormal, aColor)
+    }
+
+    /** A captured piece tipping over its base edge, away from the piece that took it. */
+    private fun drawToppled(anim: MoveAnim, sx: Float, sz: Float, t: Float) {
+        val mesh = pieceMeshes[typeOf(anim.captured)] ?: return
+        val white = colorOf(anim.captured) == WHITE
+        var dx = sx - BoardGeometry.squareX(anim.from)
+        var dz = sz - BoardGeometry.squareZ(anim.from)
+        val len = kotlin.math.sqrt(dx * dx + dz * dz)
+        if (len < 0.05f) {
+            dx = BoardGeometry.squareX(anim.to) - BoardGeometry.squareX(anim.from)
+            dz = BoardGeometry.squareZ(anim.to) - BoardGeometry.squareZ(anim.from)
+            val l2 = kotlin.math.sqrt(dx * dx + dz * dz)
+            if (l2 < 0.05f) {
+                dx = 1f
+                dz = 0f
+            } else {
+                dx /= l2
+                dz /= l2
+            }
+        } else {
+            dx /= len
+            dz /= len
+        }
+        val angle = 86f * Motion.ease(t)
+        val fadeOut = ((t - 0.78f) / 0.22f).coerceIn(0f, 1f)
+        val alpha = 1f - fadeOut * fadeOut
+        val pivot = 0.28f
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, sx + dx * pivot, 0f, sz + dz * pivot)
+        Matrix.rotateM(model, 0, angle, dz, 0f, -dx)
+        Matrix.translateM(model, 0, -dx * pivot, 0f, -dz * pivot)
+        Matrix.rotateM(model, 0, if (white) 0f else 180f, 0f, 1f, 0f)
+        GLES20.glUniformMatrix4fv(uModel, 1, false, model, 0)
+        val side = if (white) pieceLight else pieceDark
+        GLES20.glUniform3f(uBase, side[0], side[1], side[2])
+        GLES20.glUniform1f(uAlpha, alpha)
+        mesh.draw(aPos, aNormal, aColor)
+        GLES20.glUniform1f(uAlpha, 1f)
     }
 
     /** Draws one piece at a point of the board: the moves, the capture and the drag. */
@@ -1363,6 +1606,9 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     }
 
     private companion object {
+        /** About twenty-two frames a second for the slow ambient motion. */
+        const val SOFT_FRAME_NS = 45_000_000L
+
         const val VERTEX_SHADER = """
             attribute vec3 aPos;
             attribute vec3 aNormal;
@@ -1493,6 +1739,16 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
                     fade = fade * fade;
                     vec3 refl = mix(vColor.rgb, vColor.rgb * vec3(0.72, 0.82, 1.0), 0.5) * 0.75;
                     gl_FragColor = vec4(refl, fade * uAlpha);
+                    return;
+                }
+                if (uMaterial == -5) {
+                    // The breathing check square: a soft coral glow inside a thin ring.
+                    vec2 p = vPos.xz * 2.0;
+                    float edge = max(abs(p.x), abs(p.y));
+                    float soft = 1.0 - smoothstep(0.30, 1.0, edge);
+                    float ring = smoothstep(0.64, 0.84, edge) * (1.0 - smoothstep(0.86, 1.0, edge));
+                    float a = (soft * 0.55 + ring * 0.55) * uAlpha;
+                    gl_FragColor = vec4(vColor.rgb, a);
                     return;
                 }
                 vec3 n = normalize(vNormal);
