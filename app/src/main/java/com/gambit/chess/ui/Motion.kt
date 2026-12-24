@@ -159,6 +159,24 @@ object Motion {
         }
     }
 
+    /**
+     * How long the transient board glows (the last move and the check pulse) stay bright
+     * before fading, and how long the fade itself takes. Both fade to nothing on their own.
+     */
+    const val GLOW_HOLD_MS = 1500L
+    const val GLOW_FADE_MS = 1100L
+
+    /**
+     * The strength of a transient board glow at [elapsedMs] after it started: full while it
+     * blooms, then eased smoothly down to zero, and zero once it has finished.
+     */
+    fun glowEnvelope(elapsedMs: Long): Float {
+        if (elapsedMs <= 0L) return 1f
+        if (elapsedMs < GLOW_HOLD_MS) return 1f
+        val t = ((elapsedMs - GLOW_HOLD_MS).toFloat() / GLOW_FADE_MS).coerceIn(0f, 1f)
+        return 1f - t * t * (3f - 2f * t)
+    }
+
     /** A scale pop for a piece of art that should arrive with a bounce. */
     fun pop(view: View, delay: Long = 0L) {
         if (!enabled(view.context)) {

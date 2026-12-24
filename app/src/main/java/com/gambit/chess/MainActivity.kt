@@ -169,7 +169,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this@MainActivity, PuzzlesActivity::class.java))
         }
         val library = quietEntry(
-            R.drawable.ic_save,
+            R.drawable.ic_library,
             Palette.mint,
             "Library",
             label("Saved and finished games", 10.5f, Palette.textDim, "sans-serif", 0.01f)
@@ -187,19 +187,97 @@ class MainActivity : Activity() {
 
         Motion.press(play)
 
+        val coldStart = savedInstanceState == null
+        val splash = if (coldStart && Motion.enabled(this)) buildSplash() else null
+        if (splash != null) {
+            root.addView(
+                splash,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+        }
         setContentView(root)
 
-        if (Motion.enabled(this)) {
-            curtain.animate().alpha(0f).setDuration(800L).setStartDelay(60L)
-                .setInterpolator(DecelerateInterpolator())
-                .withEndAction { curtain.visibility = View.GONE }
-                .start()
-        } else {
-            curtain.visibility = View.GONE
+        val contentEnter = {
+            if (Motion.enabled(this)) {
+                curtain.animate().alpha(0f).setDuration(800L).setStartDelay(60L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { curtain.visibility = View.GONE }
+                    .start()
+            } else {
+                curtain.visibility = View.GONE
+            }
+            Motion.pop(heroPiece, 60L)
+            Motion.enter(this, 120L, 70L, 16f, wordmark, tagline, play, puzzles, library, settings)
         }
-        Motion.pop(heroPiece, 60L)
-        Motion.enter(this, 120L, 70L, 16f, wordmark, tagline, play, puzzles, library, settings)
+
+        if (splash != null) {
+            val overlay = splash
+            val markBox = overlay.getChildAt(0)
+            markBox.alpha = 0f
+            markBox.scaleX = 0.88f
+            markBox.scaleY = 0.88f
+            markBox.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(360L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            root.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                contentEnter()
+                markBox.animate()
+                    .alpha(0f)
+                    .scaleX(1.06f)
+                    .scaleY(1.06f)
+                    .setDuration(300L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+                overlay.animate()
+                    .alpha(0f)
+                    .setDuration(340L)
+                    .setStartDelay(30L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { root.removeView(overlay) }
+                    .start()
+            }, SPLASH_HOLD_MS)
+        } else {
+            contentEnter()
+        }
         startAmbient()
+    }
+
+    /** The launch splash: the Gambit mark over a soft amber glow on the dark room. */
+    private fun buildSplash(): FrameLayout {
+        val splash = FrameLayout(this).apply {
+            setBackgroundColor(Palette.bg)
+            isClickable = true
+        }
+        val markBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        markBox.addView(SplashMarkView(this), LinearLayout.LayoutParams(dpi(148f), dpi(148f)))
+        val markName = title("GAMBIT", 14f, Palette.text, 0.42f).apply {
+            gravity = Gravity.CENTER
+            alpha = 0.88f
+        }
+        markBox.addView(
+            markName,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also {
+                it.topMargin = dpi(4f)
+            }
+        )
+        splash.addView(
+            markBox,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        return splash
+    }
+
+    private companion object {
+        /** How long the mark rests before the splash eases into the home screen. */
+        const val SPLASH_HOLD_MS = 680L
     }
 
     override fun onResume() {
@@ -367,15 +445,8 @@ class MainActivity : Activity() {
             it.leftMargin = dpi(14f)
         })
 
-        val chevron = TextView(this).apply {
-            text = "›"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setTextColor(Palette.textDim)
-            includeFontPadding = false
-            gravity = Gravity.CENTER
-        }
-        row.addView(chevron, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val chevron = iconView(R.drawable.ic_next, Palette.textDim, 18f)
+        row.addView(chevron, LinearLayout.LayoutParams(dpi(18f), dpi(18f)))
         return row
     }
 }
@@ -514,5 +585,38 @@ private class HeroPieceView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy + size * 0.08f, radius, glow)
         glow.shader = null
         PieceArt.draw(canvas, WHITE or KNIGHT, cx, cy, size * 0.92f)
+    }
+}
+
+/** The Gambit mark over a soft amber glow on the launch splash. */
+private class SplashMarkView(context: Context) : View(context) {
+
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mark = context.getDrawable(R.drawable.ic_gambit_mark)?.mutate()
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val cx = w / 2f
+        val cy = h / 2f
+        val radius = min(w, h) * 0.62f
+        glow.shader = RadialGradient(
+            cx, cy, radius,
+            intArrayOf(Color.argb(80, 242, 178, 74), Color.argb(0, 242, 178, 74)),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, radius, glow)
+        glow.shader = null
+        val d = mark ?: return
+        val size = min(w, h) * 0.62f
+        val half = size / 2f
+        d.setBounds(
+            (cx - half).toInt(),
+            (cy - half).toInt(),
+            (cx + half).toInt(),
+            (cy + half).toInt()
+        )
+        d.draw(canvas)
     }
 }

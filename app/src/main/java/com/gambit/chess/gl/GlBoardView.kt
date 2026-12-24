@@ -166,6 +166,9 @@ class GlBoardView @JvmOverloads constructor(
     private var targets: List<Int> = emptyList()
     private var lastFrom = -1
     private var lastTo = -1
+    private var lastMoveStarted = 0L
+    private var checkTracked = -1
+    private var checkStarted = 0L
     private var hintFrom = -1
     private var hintTo = -1
     private var promoOptions: List<Int> = emptyList()
@@ -319,14 +322,31 @@ class GlBoardView @JvmOverloads constructor(
     override fun setLastMove(from: Int, to: Int) {
         lastFrom = from
         lastTo = to
+        lastMoveStarted = SystemClock.uptimeMillis()
         publish()
     }
 
     override fun clearLastMove() {
         lastFrom = -1
         lastTo = -1
+        lastMoveStarted = 0L
+        checkTracked = -1
+        checkStarted = 0L
         publish()
     }
+
+    internal val lastMoveFrom: Int get() = lastFrom
+    internal val lastMoveTo: Int get() = lastTo
+
+    /** How strong the last-move bloom is at [now]: it fades to zero on its own. */
+    internal fun lastMoveGlowEnvelope(now: Long): Float =
+        if (lastFrom < 0 || lastTo < 0 || lastMoveStarted <= 0L) 0f
+        else UiMotion.glowEnvelope(now - lastMoveStarted)
+
+    /** How strong the check pulse is at [now]: it fades to zero on its own. */
+    internal fun checkGlowEnvelope(now: Long): Float =
+        if (checkTracked < 0 || checkStarted <= 0L) 0f
+        else UiMotion.glowEnvelope(now - checkStarted)
 
     override fun showHint(move: Int, durationMs: Long) {
         hintFrom = Mv.from(move)
@@ -444,6 +464,13 @@ class GlBoardView @JvmOverloads constructor(
                 if (hintFrom >= 0 && (sq == hintFrom || sq == hintTo)) color = BoardGeometry.blend(color, MINT, 0.45f)
                 colors[sq] = color
             }
+        }
+
+        if (checkSquare >= 0 && checkSquare != checkTracked) {
+            checkTracked = checkSquare
+            checkStarted = SystemClock.uptimeMillis()
+        } else if (checkSquare < 0) {
+            checkTracked = -1
         }
 
         val targetSquares = IntArray(targets.size) { Mv.to(targets[it]) }
@@ -929,6 +956,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
     private var shadowMesh: GlMesh? = null
     private var floorMesh: GlMesh? = null
     private var checkGlowMesh: GlMesh? = null
+    private var moveGlowMesh: GlMesh? = null
 
     /** Offscreen target, used when the profile renders above or below the screen size. */
     private var fboId = 0
@@ -1024,6 +1052,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         shadowMesh = GlMesh(BoardGeometry.disc(0.5f, 0xFF000000.toInt()))
         floorMesh = GlMesh(BoardGeometry.floor(0xFFFFFFFF.toInt()))
         checkGlowMesh = GlMesh(BoardGeometry.glowSquare(CORAL))
+        moveGlowMesh = GlMesh(BoardGeometry.glowSquare(AMBER))
         for (type in 1..6) pieceMeshes[type] = GlMesh(Pieces.build(type))
 
         blitProgram = GlProgram.build(BLIT_VERTEX_SHADER, BLIT_FRAGMENT_SHADER)
@@ -1052,6 +1081,7 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         shadowMesh = null
         floorMesh = null
         checkGlowMesh = null
+        moveGlowMesh = null
         blitQuad = null
         for (i in pieceMeshes.indices) pieceMeshes[i] = null
         builtVersion = -1
@@ -1376,6 +1406,37 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
         frameMesh?.draw(aPos, aNormal, aColor)
         setRim(0f)
 
+        // The last move: an amber bloom over its squares that fades away on its own.
+        val lastEnv = if (motionOn) view.lastMoveGlowEnvelope(now) else 0f
+        if (lastEnv > 0.001f) {
+            val from = view.lastMoveFrom
+            val to = view.lastMoveTo
+            val breath = (0.5 + 0.5 * Math.sin(now / 460.0)).toFloat()
+            setMaterial(-5)
+            setAlpha((0.28f + 0.30f * breath) * lastEnv)
+            if (from >= 0) {
+                place(
+                    BoardGeometry.squareX(from),
+                    0.0035f,
+                    BoardGeometry.squareZ(from),
+                    0f,
+                    1f
+                )
+                moveGlowMesh?.draw(aPos, aNormal, aColor)
+            }
+            if (to >= 0 && to != from) {
+                place(
+                    BoardGeometry.squareX(to),
+                    0.0035f,
+                    BoardGeometry.squareZ(to),
+                    0f,
+                    1f
+                )
+                moveGlowMesh?.draw(aPos, aNormal, aColor)
+            }
+            setAlpha(1f)
+        }
+
         // Contact shadows under the pieces: soft, and only on the profiles that ask for them.
         if (shadows > 0) {
             setMaterial(-2)
@@ -1457,21 +1518,24 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             ringMesh?.draw(aPos, aNormal, aColor)
         }
 
-        // The check square breathes with a slow coral pulse while the king is in check.
+        // The check square breathes with a slow coral pulse that fades out on its own.
         if (snapshot.checkSquare >= 0) {
-            val breath = if (motionOn) (0.5 + 0.5 * Math.sin(now / 540.0)).toFloat() else 0.5f
-            setRim(0f)
-            setMaterial(-5)
-            setAlpha(0.28f + 0.58f * breath)
-            place(
-                BoardGeometry.squareX(snapshot.checkSquare),
-                0.004f,
-                BoardGeometry.squareZ(snapshot.checkSquare),
-                0f,
-                1f
-            )
-            checkGlowMesh?.draw(aPos, aNormal, aColor)
-            setAlpha(1f)
+            val checkEnv = if (motionOn) view.checkGlowEnvelope(now) else 0f
+            if (checkEnv > 0.001f) {
+                val breath = (0.5 + 0.5 * Math.sin(now / 540.0)).toFloat()
+                setRim(0f)
+                setMaterial(-5)
+                setAlpha((0.28f + 0.58f * breath) * checkEnv)
+                place(
+                    BoardGeometry.squareX(snapshot.checkSquare),
+                    0.004f,
+                    BoardGeometry.squareZ(snapshot.checkSquare),
+                    0f,
+                    1f
+                )
+                checkGlowMesh?.draw(aPos, aNormal, aColor)
+                setAlpha(1f)
+            }
         }
 
         // Pieces: the finish of the piece material, on the light and on the dark side,
@@ -1572,10 +1636,12 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             drawSettlePiece(anim, settle)
         }
 
-        // The piece under the finger: lifted above the board, on top of everything.
+        // The piece under the finger: lifted above the board, on top of everything, with a
+        // soft lift shadow cast onto the board below it.
         if (dragPiece != null) {
             val held = snapshot.squares.getOrElse(dragPiece.square) { EMPTY }
             if (held != EMPTY) {
+                drawFlightShadow(dragPiece.x, dragPiece.z, Motion.DRAG_LIFT)
                 GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
                 drawPiece(held, dragPiece.x, Motion.DRAG_LIFT, dragPiece.z, 1.08f, 1f)
             }
@@ -1587,9 +1653,11 @@ internal class BoardRenderer(private val view: GlBoardView) : GLSurfaceView.Rend
             view.requestRender()
         }
 
-        // Slow ambient motion (the check pulse and the idle camera drift) is drawn at a
-        // calm cadence rather than every frame, so it never eats the frame budget.
-        val softWanted = (snapshot.checkSquare >= 0 && motionOn) ||
+        // Slow ambient motion (the glows and the idle camera drift) is drawn at a calm
+        // cadence rather than every frame, so it never eats the frame budget.
+        val checkSoft = snapshot.checkSquare >= 0 && motionOn && view.checkGlowEnvelope(now) > 0.001f
+        val lastSoft = motionOn && view.lastMoveGlowEnvelope(now) > 0.001f
+        val softWanted = checkSoft || lastSoft ||
             view.idleBlend > 0.001f ||
             view.driftActive(now)
         if (softWanted) {

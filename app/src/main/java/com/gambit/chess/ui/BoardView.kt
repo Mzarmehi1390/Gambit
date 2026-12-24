@@ -91,6 +91,9 @@ class BoardView @JvmOverloads constructor(
     private var targetMoves: List<Int> = emptyList()
     private var lastFrom = -1
     private var lastTo = -1
+    private var lastMoveStarted = 0L
+    private var checkTrackedSquare = -1
+    private var checkStarted = 0L
     private var hintFrom = -1
     private var hintTo = -1
     private var hintUntil = 0L
@@ -165,12 +168,16 @@ class BoardView @JvmOverloads constructor(
     override fun setLastMove(from: Int, to: Int) {
         lastFrom = from
         lastTo = to
+        lastMoveStarted = SystemClock.uptimeMillis()
         invalidate()
     }
 
     override fun clearLastMove() {
         lastFrom = -1
         lastTo = -1
+        lastMoveStarted = 0L
+        checkTrackedSquare = -1
+        checkStarted = 0L
         invalidate()
     }
 
@@ -281,10 +288,28 @@ class BoardView @JvmOverloads constructor(
         val now = SystemClock.uptimeMillis()
         val moving = Motion.enabled(context)
         val pulse = if (moving) (0.5 + 0.5 * Math.sin(now / 520.0)).toFloat() else 0.5f
+        val inCheck = st.inCheck(st.side)
+        val checkSq = if (inCheck) st.kingSquare(st.side) else -1
+        if (checkSq >= 0 && checkSq != checkTrackedSquare) {
+            checkTrackedSquare = checkSq
+            checkStarted = now
+        } else if (checkSq < 0) {
+            checkTrackedSquare = -1
+        }
+        val lastEnv = if (moving && lastFrom >= 0 && lastMoveStarted > 0L) {
+            Motion.glowEnvelope(now - lastMoveStarted)
+        } else {
+            0f
+        }
+        val checkEnv = if (moving && checkTrackedSquare >= 0) {
+            Motion.glowEnvelope(now - checkStarted)
+        } else {
+            0f
+        }
 
         canvas.save()
         canvas.clipPath(boardPath)
-        drawHighlights(canvas, st, pulse)
+        drawHighlights(canvas, pulse, lastEnv, checkEnv)
         if (showCoordinates) drawCoordinates(canvas)
         drawHint(canvas)
         drawPieces(canvas, st)
@@ -334,9 +359,8 @@ class BoardView @JvmOverloads constructor(
             }
         }
 
-        if (moving && windowVisible && isAttachedToWindow && !dragging && !animating &&
-            (selected >= 0 || lastFrom >= 0 || st.inCheck(st.side))
-        ) {
+        val animated = selected >= 0 || lastEnv > 0.001f || checkEnv > 0.001f
+        if (moving && windowVisible && isAttachedToWindow && !dragging && !animating && animated) {
             postInvalidateDelayed(HIGHLIGHT_FRAME_MS)
         }
     }
@@ -751,32 +775,45 @@ class BoardView @JvmOverloads constructor(
         paint.shader = null
     }
 
-    private fun drawHighlights(canvas: Canvas, st: GameState, pulse: Float) {
-        // The last move: two soft amber glows with a thin ring, breathing slowly.
+    private fun drawHighlights(canvas: Canvas, pulse: Float, lastEnv: Float, checkEnv: Float) {
+        // The last move: two soft amber glows that bloom and fade over a quiet mark.
         if (lastFrom >= 0) {
-            glowSquare(canvas, lastFrom, pulse, 50f + 20f * pulse)
-            glowSquare(canvas, lastTo, pulse, 66f + 28f * pulse)
+            glowSquare(canvas, lastFrom, pulse, lastEnv, 50f + 20f * pulse)
+            glowSquare(canvas, lastTo, pulse, lastEnv, 66f + 28f * pulse)
         }
 
-        if (st.inCheck(st.side)) {
-            val ks = st.kingSquare(st.side)
-            val cx = centerX(ks)
-            val cy = centerY(ks)
-            val shader = checkGlowShader
-            if (shader != null) {
-                val k = (0.72f + 0.05f * pulse) / 0.78f
-                canvas.save()
-                canvas.translate(cx, cy)
-                canvas.scale(k, k)
-                glowPaint.shader = shader
-                glowPaint.alpha = (150f + 60f * pulse).toInt().coerceIn(0, 255)
-                canvas.drawCircle(0f, 0f, cell * 0.78f, glowPaint)
-                canvas.restore()
-                glowPaint.shader = null
-            }
+        if (checkTrackedSquare >= 0) {
+            checkSquareMark(canvas, checkTrackedSquare, pulse, checkEnv)
         }
 
         if (selected >= 0) drawSelected(canvas, selected, pulse)
+    }
+
+    /** The king in check: a quiet coral mark under a pulse that blooms and fades away. */
+    private fun checkSquareMark(canvas: Canvas, sq: Int, pulse: Float, env: Float) {
+        val l = squareLeft(sq)
+        val t = squareTop(sq)
+        tileRect.set(l + cell * 0.035f, t + cell * 0.035f, l + cell * 0.965f, t + cell * 0.965f)
+        paint.shader = null
+        paint.color = Color.argb(28, 238, 88, 60)
+        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, paint)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = context.dp(1.2f).coerceAtLeast(1f)
+        stroke.color = Color.argb(92, 238, 88, 60)
+        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, stroke)
+        if (env <= 0.001f) return
+        val shader = checkGlowShader ?: return
+        val cx = centerX(sq)
+        val cy = centerY(sq)
+        val k = (0.72f + 0.05f * pulse) / 0.78f
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(k, k)
+        glowPaint.shader = shader
+        glowPaint.alpha = ((150f + 60f * pulse) * env).toInt().coerceIn(0, 255)
+        canvas.drawCircle(0f, 0f, cell * 0.78f, glowPaint)
+        canvas.restore()
+        glowPaint.shader = null
     }
 
     /** The legal move markers sit above the pieces so a capture ring reads cleanly. */
@@ -793,27 +830,33 @@ class BoardView @JvmOverloads constructor(
         }
     }
 
-    /** One glowing square of the last move: a rounded pool of amber with a fine ring. */
-    private fun glowSquare(canvas: Canvas, sq: Int, pulse: Float, alpha: Float) {
+    /** One square of the last move: a quiet amber mark under a bloom that fades out. */
+    private fun glowSquare(canvas: Canvas, sq: Int, pulse: Float, env: Float, alpha: Float) {
         val l = squareLeft(sq)
         val t = squareTop(sq)
-        val cx = l + cell / 2f
-        val cy = t + cell / 2f
-        val a = alpha.toInt().coerceIn(0, 255)
-        val shader = lastGlowShader
-        if (shader != null) {
-            canvas.save()
-            canvas.translate(cx, cy)
-            glowPaint.shader = shader
-            glowPaint.alpha = a
-            tileRect.set(-cell * 0.48f, -cell * 0.48f, cell * 0.48f, cell * 0.48f)
-            canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, glowPaint)
-            canvas.restore()
-            glowPaint.shader = null
+        tileRect.set(l + cell * 0.02f, t + cell * 0.02f, l + cell * 0.98f, t + cell * 0.98f)
+        paint.shader = null
+        paint.color = Color.argb(30, 242, 178, 74)
+        canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, paint)
+        if (env > 0.001f) {
+            val shader = lastGlowShader
+            if (shader != null) {
+                val cx = l + cell / 2f
+                val cy = t + cell / 2f
+                canvas.save()
+                canvas.translate(cx, cy)
+                glowPaint.shader = shader
+                glowPaint.alpha = (alpha * env).toInt().coerceIn(0, 255)
+                tileRect.set(-cell * 0.48f, -cell * 0.48f, cell * 0.48f, cell * 0.48f)
+                canvas.drawRoundRect(tileRect, cell * 0.16f, cell * 0.16f, glowPaint)
+                canvas.restore()
+                glowPaint.shader = null
+            }
         }
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = context.dp(1.2f).coerceAtLeast(1f)
-        stroke.color = Color.argb((104 + 56 * pulse).toInt().coerceIn(0, 255), 242, 178, 74)
+        val ring = 64f + (104f + 56f * pulse - 64f) * env
+        stroke.color = Color.argb(ring.toInt().coerceIn(0, 255), 242, 178, 74)
         tileRect.set(l + cell * 0.065f, t + cell * 0.065f, l + cell * 0.935f, t + cell * 0.935f)
         canvas.drawRoundRect(tileRect, cell * 0.13f, cell * 0.13f, stroke)
     }

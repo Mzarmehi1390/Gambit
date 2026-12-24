@@ -10,7 +10,8 @@ projects. Both are used unmodified; nothing was redrawn by hand.
 - Library: [Lucide](https://lucide.dev) — a community icon set of 1500+ consistent 24px
   stroke icons.
 - Files used: `plus`, `undo-2`, `lightbulb`, `arrow-up-down`, `flag`, `settings-2`,
-  `puzzle`, `save`, `arrow-left`, `chevron-left`, `chevron-right`, `box`.
+  `puzzle`, `save`, `library`, `arrow-left`, `chevron-left`, `chevron-right`, `box`,
+  `play`, `pause`, `more-horizontal`.
 - Converted from the official SVG sources to Android vector drawables: the `d` attributes,
   stroke width (2), round caps and round joins are unchanged. Only the stroke colour is
   fixed to white so the drawable can be tinted at runtime; `circle` and `rect` elements
@@ -19,7 +20,8 @@ projects. Both are used unmodified; nothing was redrawn by hand.
 - Licence: ISC. https://github.com/lucide-icons/lucide/blob/main/LICENSE
 
 Every interface icon in the app comes from this one family, so weight, corner radius and
-optical size stay consistent.
+optical size stay consistent. The launch mark (`ic_gambit_mark`) is the app's own emblem,
+shared with `ic_launcher`.
 
 ## Chess pieces — Cburnett Staunton set
 

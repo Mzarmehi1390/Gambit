@@ -4,10 +4,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -21,6 +19,7 @@ import com.gambit.chess.data.Pgn
 import com.gambit.chess.data.PgnRead
 import com.gambit.chess.data.PgnShare
 import com.gambit.chess.game.formatClockMs
+import com.gambit.chess.ui.IconButton
 import com.gambit.chess.ui.Motion
 import com.gambit.chess.ui.Palette
 import com.gambit.chess.ui.dpi
@@ -172,7 +171,7 @@ class LibraryActivity : Activity() {
 
         if (games.isEmpty()) {
             val empty = emptyState(
-                R.drawable.ic_save,
+                R.drawable.ic_library,
                 "No saved games yet",
                 "Every game you finish, and every game you leave half played, is kept here on the device."
             )
@@ -289,20 +288,10 @@ class LibraryActivity : Activity() {
             it.rightMargin = dpi(6f)
         })
 
-        val menuButton = TextView(this).apply {
-            text = "⋯"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            includeFontPadding = false
-            setTextColor(Palette.textDim)
-            gravity = Gravity.CENTER
-            background = rounded(Color.argb(18, 255, 255, 255), 20f, Color.argb(24, 255, 255, 255), 1f)
-            isClickable = true
-            isFocusable = true
+        val menuButton = IconButton(this, R.drawable.ic_more, Palette.textDim).apply {
             contentDescription = "Actions for ${g.title}"
             setOnClickListener { showMenu(this, g) }
         }
-        Motion.press(menuButton)
         row.addView(menuButton, LinearLayout.LayoutParams(dpi(40f), dpi(40f)))
         return row
     }

@@ -105,6 +105,8 @@ class GameActivity : Activity() {
     private var gameId = 0L
 
     private var clock: GameClock? = null
+    private var countdownBucket = -1
+    private var countdownColor = -1
     private var topColor = BLACK
     private var bottomColor = WHITE
 
@@ -160,6 +162,7 @@ class GameActivity : Activity() {
             val now = SystemClock.uptimeMillis()
             clock?.tick(now)
             paintClocks()
+            maybeTickCountdown()
             // A paused game cannot be flagged: the clocks are stopped until Resume.
             val flagged = if (paused) -1 else clock?.flagged() ?: -1
             if (flagged >= 0 && !gameOver) {
@@ -1124,6 +1127,34 @@ class GameActivity : Activity() {
             }
         )
         view.alpha = if (active || gameOver) 1f else 0.72f
+    }
+
+    /**
+     * A soft tick on each whole second left of the active clock once it is down to its last
+     * ten seconds. It goes through the same Sound switch as every other tone, and plays
+     * once per second no matter how fast the ticker runs.
+     */
+    private fun maybeTickCountdown() {
+        val c = clock
+        if (c == null || !c.timed || gameOver) {
+            countdownBucket = -1
+            countdownColor = -1
+            return
+        }
+        if (paused) return
+        val color = c.active
+        val ms = c.remaining(color)
+        if (ms <= 0L || ms > 10_000L) {
+            countdownBucket = -1
+            countdownColor = -1
+            return
+        }
+        val bucket = ((ms + 999L) / 1000L).toInt()
+        if (bucket != countdownBucket || color != countdownColor) {
+            countdownBucket = bucket
+            countdownColor = color
+            Sounds.play(SoundEvent.COUNTDOWN)
+        }
     }
 
     private fun sideName(color: Int) = if (color == WHITE) "White" else "Black"

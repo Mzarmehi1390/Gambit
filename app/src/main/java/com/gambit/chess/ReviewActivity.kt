@@ -332,7 +332,7 @@ class ReviewActivity : Activity() {
     private fun startReview() {
         if (moves.isEmpty()) {
             progressBox.removeAllViews()
-            val empty = emptyState(null, "Nothing to review", "This game has no moves yet.")
+            val empty = emptyState(R.drawable.ic_cube, "Nothing to review", "This game has no moves yet.")
             progressBox.addView(
                 empty,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)

@@ -42,6 +42,7 @@ import com.gambit.chess.gl.Quality
 import com.gambit.chess.gl.QualityRules
 import com.gambit.chess.ui.Haptics
 import com.gambit.chess.ui.Material
+import com.gambit.chess.ui.Motion as UiMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -937,6 +938,24 @@ class MotionTest {
         assertTrue(Motion.captureScale(0.5f) < 1f)
         assertTrue(Motion.DRAG_LIFT > 0f && Motion.DRAG_LIFT < Motion.LIFT)
     }
+
+    @Test
+    fun theBoardGlowsFadeOutOnTheirOwn() {
+        assertEquals(1f, UiMotion.glowEnvelope(0L), 0.0001f)
+        assertEquals(1f, UiMotion.glowEnvelope(UiMotion.GLOW_HOLD_MS), 0.0001f)
+        val end = UiMotion.GLOW_HOLD_MS + UiMotion.GLOW_FADE_MS
+        assertEquals(0f, UiMotion.glowEnvelope(end), 0.0001f)
+        assertEquals(0f, UiMotion.glowEnvelope(end + 5000L), 0.0001f)
+
+        var previous = 1f
+        for (step in 0..20) {
+            val t = UiMotion.GLOW_HOLD_MS + UiMotion.GLOW_FADE_MS * step / 20L
+            val v = UiMotion.glowEnvelope(t)
+            assertTrue("the glow only fades", v <= previous + 0.0001f)
+            assertTrue("and stays in range", v >= 0f && v <= 1f)
+            previous = v
+        }
+    }
 }
 
 class QualityTest {
@@ -1311,5 +1330,21 @@ class HapticsTest {
         } finally {
             Haptics.enabled = true
         }
+    }
+}
+
+class CountdownSoundTest {
+
+    @Test
+    fun theCountdownTickIsShortAndSoft() {
+        val tick = Sounds.samples(SoundEvent.COUNTDOWN)
+        val move = Sounds.samples(SoundEvent.MOVE)
+        assertEquals(Tone.SAMPLE_RATE * 45 / 1000, tick.size)
+        assertTrue("starts quiet", abs(tick.first().toInt()) < 400)
+        assertTrue("ends quiet", abs(tick.last().toInt()) < 400)
+        val peak = tick.maxOf { abs(it.toInt()) }
+        val movePeak = move.maxOf { abs(it.toInt()) }
+        assertTrue("the tick does sound", peak > 1000)
+        assertTrue("and is softer than a move", peak < movePeak)
     }
 }
