@@ -83,6 +83,32 @@ class GameStore(context: Context) {
             .apply()
     }
 
+    /** The local calendar days whose puzzle was solved; never leaves the device. */
+    fun solvedPuzzleDays(): Set<Long> {
+        val days = HashSet<Long>()
+        val raw = prefs.getString(KEY_PUZZLE_DAYS, "") ?: ""
+        for (part in raw.split(',')) {
+            val day = part.toLongOrNull() ?: continue
+            days.add(day)
+        }
+        val legacy = puzzleState().lastSolvedDay
+        if (legacy >= 0L) days.add(legacy)
+        return days
+    }
+
+    /** Adds one solved day to the local archive log. */
+    fun recordPuzzleDaySolved(day: Long) {
+        if (day < 0L) return
+        val days = HashSet<Long>()
+        val raw = prefs.getString(KEY_PUZZLE_DAYS, "") ?: ""
+        for (part in raw.split(',')) {
+            val saved = part.toLongOrNull() ?: continue
+            days.add(saved)
+        }
+        days.add(day)
+        prefs.edit().putString(KEY_PUZZLE_DAYS, days.sorted().joinToString(",")).apply()
+    }
+
     // ---------------------------------------------------------------- preferences
 
     var boardTheme: Int
@@ -173,6 +199,7 @@ class GameStore(context: Context) {
         private const val KEY_PUZZLE_BEST = "puzzle_best"
         private const val KEY_PUZZLE_SOLVED = "puzzle_solved"
         private const val KEY_PUZZLE_DAY = "puzzle_day"
+        private const val KEY_PUZZLE_DAYS = "puzzle_days"
         private const val KEY_BOARD_THEME = "board_theme"
         private const val KEY_PIECE_STYLE = "piece_style"
         private const val KEY_BOARD_3D = "board_3d"

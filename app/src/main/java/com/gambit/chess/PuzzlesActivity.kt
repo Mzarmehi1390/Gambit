@@ -1,6 +1,8 @@
 package com.gambit.chess
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.text.TextUtils
@@ -74,6 +76,7 @@ class PuzzlesActivity : Activity() {
     private var misses = 0
     private var generation = 0
     private var lastMove = -1
+    private var archiveDay = -1L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,7 +109,28 @@ class PuzzlesActivity : Activity() {
             setPadding(dpi(18f), dpi(4f), dpi(18f), dpi(8f))
         }
         overline = label("", 9f, Palette.accent, "sans-serif-medium", 0.24f)
-        header.addView(overline)
+        val overlineRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        overlineRow.addView(
+            overline,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val past = quietPill("PAST PUZZLES", Palette.textDim).apply {
+            contentDescription = "Past puzzles"
+            setOnClickListener {
+                startActivity(Intent(this@PuzzlesActivity, PastPuzzlesActivity::class.java))
+            }
+        }
+        overlineRow.addView(
+            past,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dpi(34f))
+        )
+        header.addView(
+            overlineRow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
         goalText = title("", 26f, Palette.text, 0.01f).apply {
             setPadding(0, dpi(4f), 0, 0)
             maxLines = 2
@@ -177,6 +201,7 @@ class PuzzlesActivity : Activity() {
         }
         next.setOnClickListener {
             daily = false
+            archiveDay = -1L
             load((index + 1) % Puzzles.ALL.size, false)
         }
         buttons.addView(
@@ -194,7 +219,14 @@ class PuzzlesActivity : Activity() {
         setContentView(screenRoot(column))
         Motion.enter(this, 30L, 55L, 14f, top, header, messageText, solutionText, buttons)
         applyBoard()
-        load(Puzzles.dailyIndex(localEpochDay()), true)
+        val practiceDay = intent.getLongExtra(EXTRA_PRACTICE_DAY, -1L)
+        if (practiceDay >= 0L) {
+            archiveDay = practiceDay
+            load(Puzzles.dailyIndex(practiceDay), false)
+        } else {
+            archiveDay = -1L
+            load(Puzzles.dailyIndex(localEpochDay()), true)
+        }
     }
 
     private fun statChip(): TextView = label("", 9.5f, Palette.textDim, "sans-serif-medium", 0.10f).apply {
@@ -402,6 +434,9 @@ class PuzzlesActivity : Activity() {
         if (daily) {
             val next = PuzzleProgress.afterSolve(before, today)
             store.savePuzzleState(next)
+            store.recordPuzzleDaySolved(today)
+        } else if (archiveDay >= 0L) {
+            store.recordPuzzleDaySolved(archiveDay)
         }
         paintStreak()
     }
@@ -431,5 +466,12 @@ class PuzzlesActivity : Activity() {
         if (solved) return
         messageText.setTextColor(Palette.accent)
         messageText.text = "Hint: ${p.hint}"
+    }
+
+    companion object {
+        const val EXTRA_PRACTICE_DAY = "practice_day"
+
+        fun archiveIntent(context: Context, day: Long): Intent =
+            Intent(context, PuzzlesActivity::class.java).putExtra(EXTRA_PRACTICE_DAY, day)
     }
 }
